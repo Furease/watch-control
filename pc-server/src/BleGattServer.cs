@@ -117,9 +117,11 @@ namespace WatchControlServer
 
         public string AdapterMacAddress { get; private set; }
         public string AdvertisementStatus { get; private set; }
+        public bool IsAdvertising { get { return AdvertisementStatus == "Started"; } }
         public int ConnectedClients { get; private set; }
 
         public event Action<string> OnLog;
+        public event Action<bool, string> OnAdvertisingChanged;
 
         public BleGattServer(PacketDispatcher dispatcher)
         {
@@ -130,7 +132,7 @@ namespace WatchControlServer
 
         public async Task<bool> StartAsync()
         {
-            BluetoothAdapter adapter = await BluetoothAdapter.GetDefaultAsync();
+            BluetoothAdapter adapter = await BluetoothAdapter.GetDefaultAsync().AsTask().ConfigureAwait(false);
             if (adapter == null)
             {
                 Log("ERROR: Adaptor Bluetooth tidak ditemukan pada PC ini.");
@@ -151,7 +153,7 @@ namespace WatchControlServer
                 return false;
             }
 
-            GattServiceProviderResult providerResult = await GattServiceProvider.CreateAsync(Protocol.ServiceUuid);
+            GattServiceProviderResult providerResult = await GattServiceProvider.CreateAsync(Protocol.ServiceUuid).AsTask().ConfigureAwait(false);
             if (providerResult.Error != BluetoothError.Success)
             {
                 Log(string.Format("ERROR: Gagal membuat GattServiceProvider ({0}). Pastikan Bluetooth Windows aktif.", providerResult.Error));
@@ -170,7 +172,7 @@ namespace WatchControlServer
             };
 
             GattLocalCharacteristicResult cmdResult = await _serviceProvider.Service.CreateCharacteristicAsync(
-                Protocol.CommandCharUuid, cmdParams);
+                Protocol.CommandCharUuid, cmdParams).AsTask().ConfigureAwait(false);
             if (cmdResult.Error != BluetoothError.Success)
             {
                 Log(string.Format("ERROR: Gagal membuat Command Characteristic ({0}).", cmdResult.Error));
@@ -192,7 +194,7 @@ namespace WatchControlServer
             };
 
             GattLocalCharacteristicResult statusResult = await _serviceProvider.Service.CreateCharacteristicAsync(
-                Protocol.StatusCharUuid, statusParams);
+                Protocol.StatusCharUuid, statusParams).AsTask().ConfigureAwait(false);
             if (statusResult.Error == BluetoothError.Success)
             {
                 _statusCharacteristic = statusResult.Characteristic;
@@ -208,6 +210,7 @@ namespace WatchControlServer
             _serviceProvider.StartAdvertising(advParams);
             AdvertisementStatus = _serviceProvider.AdvertisementStatus.ToString();
             Log(string.Format("BLE GATT Server aktif! Status: {0}", AdvertisementStatus));
+            NotifyAdvertisingChanged();
             return true;
         }
 
@@ -215,6 +218,16 @@ namespace WatchControlServer
         {
             AdvertisementStatus = args.Status.ToString();
             Log(string.Format("Status BLE Advertising berubah: {0} (Error: {1})", args.Status, args.Error));
+            NotifyAdvertisingChanged();
+        }
+
+        private void NotifyAdvertisingChanged()
+        {
+            Action<bool, string> handler = OnAdvertisingChanged;
+            if (handler != null)
+            {
+                handler(IsAdvertising, AdvertisementStatus);
+            }
         }
 
         private void OnSubscribedClientsChanged(GattLocalCharacteristic sender, object args)
@@ -228,7 +241,7 @@ namespace WatchControlServer
             var deferral = args.GetDeferral();
             try
             {
-                GattWriteRequest request = await args.GetRequestAsync();
+                GattWriteRequest request = await args.GetRequestAsync().AsTask().ConfigureAwait(false);
                 if (request == null)
                 {
                     return;

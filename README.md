@@ -33,26 +33,26 @@ watch-control/
 
 ---
 
-## 1. Menjalankan PC Companion Server (Windows)
+## 1. Menjalankan PC Companion Server (Windows System Tray)
 
 Pastikan **Bluetooth Windows dalam keadaan menyala** (tidak perlu pairing manual di Settings Windows!).
 
+### Cara Tanpa Command (Direkomendasikan)
+1. Buka folder `d:\Work\watch-control\pc-server\bin\` dan **double-click `WatchControlServer.exe`** (langsung berjalan senyap di **System Tray** pojok kanan bawah taskbar tanpa jendela terminal).
+2. **Klik kanan ikon Watch Control di System Tray** untuk:
+   - Melihat status BLE & **Copy Bluetooth MAC** PC Anda.
+   - Mengatur **Sensitivity** (`0.6x`–`2.4x`) serta **Invert Gyro X/Y** (tersimpan otomatis).
+   - Mengaktifkan **Start with Windows** — server otomatis aktif setiap kali komputer dinyalakan, tanpa perlu dibuka manual lagi!
+   - **Restart BLE Server** atau **Exit**.
+   - *(Warna titik pada ikon tray: **Oranye** = BLE siap menunggu jam, **Hijau** = sedang menerima input dari jam, **Abu-abu** = BLE offline.)*
+
+### Cara via PowerShell / Mode Debug Konsol
 ```powershell
 cd d:\Work\watch-control\pc-server
-.\run.ps1
-```
-
-Saat berjalan, terminal akan menampilkan:
-- **Nama PC** & **Bluetooth MAC PC** (misal `A8:93:4A:XX:XX:XX`) — cocokkan alamat ini saat scan di jam.
-- **Pintasan keyboard di terminal PC:**
-  - `+` / `-` : Naikkan / turunkan sensitivitas kursor secara live.
-  - `Q` atau `Ctrl+C` : Hentikan BLE advertising & keluar bersih.
-
-**Opsi CLI tambahan:**
-```powershell
-.\bin\WatchControlServer.exe --sensitivity 1.4 --deadzone 4.0
-.\bin\WatchControlServer.exe --dry-run        # Mode log saja tanpa menggerakkan kursor
-.\bin\WatchControlServer.exe --invert-x       # Balik sumbu X gyro jika diperlukan
+.\run.ps1                 # Jalankan di System Tray
+.\run.ps1 -Console        # Jalankan dengan log terminal interaktif
+.\run.ps1 -DryRun         # Mode log saja tanpa menggerakkan kursor
+.\run.ps1 -Rebuild        # Kompilasi ulang lalu jalankan
 ```
 
 ---

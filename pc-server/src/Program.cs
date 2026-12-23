@@ -1,19 +1,28 @@
 using System;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Threading;
+using System.Windows.Forms;
 
 namespace WatchControlServer
 {
     public static class Program
     {
+        [DllImport("kernel32.dll")]
+        private static extern bool AttachConsole(int dwProcessId);
+
+        private const int ATTACH_PARENT_PROCESS = -1;
+
+        [STAThread]
         public static int Main(string[] args)
         {
             bool runTests = false;
+            bool consoleMode = false;
             bool dryRun = false;
-            double sensitivity = 1.0;
-            double deadzone = 3.5;
-            bool invertX = false;
-            bool invertY = false;
+            bool showHelp = false;
+
+            string settingsPath = AppSettings.GetDefaultPath();
+            AppSettings settings = AppSettings.Load(settingsPath);
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -22,24 +31,29 @@ namespace WatchControlServer
                 {
                     runTests = true;
                 }
+                else if (arg == "--console")
+                {
+                    consoleMode = true;
+                }
                 else if (arg == "--dry-run")
                 {
                     dryRun = true;
+                    consoleMode = true;
                 }
                 else if (arg == "--invert-x")
                 {
-                    invertX = true;
+                    settings.InvertX = true;
                 }
                 else if (arg == "--invert-y")
                 {
-                    invertY = true;
+                    settings.InvertY = true;
                 }
                 else if (arg == "--sensitivity" && i + 1 < args.Length)
                 {
                     double val;
                     if (double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out val) && val > 0.1 && val <= 10.0)
                     {
-                        sensitivity = val;
+                        settings.Sensitivity = val;
                     }
                 }
                 else if (arg == "--deadzone" && i + 1 < args.Length)
@@ -47,14 +61,27 @@ namespace WatchControlServer
                     double val;
                     if (double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out val) && val >= 0.0 && val <= 30.0)
                     {
-                        deadzone = val;
+                        settings.DeadzoneDps = val;
                     }
                 }
                 else if (arg == "--help" || arg == "-h")
                 {
-                    PrintUsage();
-                    return 0;
+                    showHelp = true;
                 }
+            }
+
+            if (runTests || consoleMode || showHelp)
+            {
+                if (!Console.IsOutputRedirected)
+                {
+                    AttachConsole(ATTACH_PARENT_PROCESS);
+                }
+            }
+
+            if (showHelp)
+            {
+                PrintUsage();
+                return 0;
             }
 
             if (runTests)
@@ -62,13 +89,42 @@ namespace WatchControlServer
                 return Tests.RunAll();
             }
 
+            if (consoleMode)
+            {
+                return RunConsoleServer(settings, dryRun);
+            }
+
+            // Default mode: silent Windows System Tray app with single-instance guard
+            bool createdNew;
+            using (var mutex = new Mutex(true, @"Local\WatchControlServer_DirectBLE_SingleInstance", out createdNew))
+            {
+                if (!createdNew)
+                {
+                    MessageBox.Show(
+                        "Watch Control sudah berjalan di System Tray (pojok kanan bawah taskbar).",
+                        "Watch Control",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information
+                    );
+                    return 0;
+                }
+
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new TrayAppContext(settings, settingsPath, new Win32InputInjector()));
+                return 0;
+            }
+        }
+
+        private static int RunConsoleServer(AppSettings settings, bool dryRun)
+        {
             IInputInjector injector = dryRun ? (IInputInjector)new DryRunInputInjector() : new Win32InputInjector();
             var gyro = new GyroProcessor
             {
-                Sensitivity = sensitivity,
-                DeadzoneDps = deadzone,
-                InvertX = invertX,
-                InvertY = invertY
+                Sensitivity = settings.Sensitivity,
+                DeadzoneDps = settings.DeadzoneDps,
+                InvertX = settings.InvertX,
+                InvertY = settings.InvertY
             };
             var dispatcher = new PacketDispatcher(injector, gyro);
 
@@ -120,7 +176,7 @@ namespace WatchControlServer
 
                 while (running)
                 {
-                    if (Console.KeyAvailable)
+                    if (!Console.IsInputRedirected && Console.KeyAvailable)
                     {
                         ConsoleKeyInfo key = Console.ReadKey(true);
                         if (key.Key == ConsoleKey.Q || key.Key == ConsoleKey.Escape)
@@ -171,6 +227,8 @@ namespace WatchControlServer
         private static void PrintUsage()
         {
             Console.WriteLine("WatchControlServer.exe [options]");
+            Console.WriteLine("  (tanpa argumen)        Jalankan di Windows System Tray (tanpa jendela terminal)");
+            Console.WriteLine("  --console              Jalankan dengan log terminal interaktif");
             Console.WriteLine("  --test                 Jalankan automated unit test");
             Console.WriteLine("  --dry-run              Log perintah BLE tanpa menggerakkan kursor/keyboard");
             Console.WriteLine("  --sensitivity <float>  Pengali sensitivitas kursor (default: 1.0)");

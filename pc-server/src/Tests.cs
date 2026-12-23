@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace WatchControlServer
 {
@@ -55,6 +56,7 @@ namespace WatchControlServer
             RunTest("Format Bluetooth MAC address", TestFormatMac);
             RunTest("GyroProcessor deadzone, movement, and recenter", TestGyroProcessor);
             RunTest("PacketDispatcher deduplication for discrete clicks", TestDispatcherDedup);
+            RunTest("AppSettings save & load round-trip", TestSettingsRoundTrip);
 
             Console.WriteLine(string.Format("=== Results: {0} passed, {1} failed ===", _passed, _failed));
             return _failed == 0 ? 0 : 1;
@@ -193,6 +195,31 @@ namespace WatchControlServer
             Assert(dispatcher.Dispatch(nextClick), "Next seq click should succeed");
             Assert(mock.Calls.Count == 2, string.Format("Expected 2 calls total, got {0}", mock.Calls.Count));
             Assert(mock.Calls[1] == "BTN:Right,Click", "Second call mismatch: " + mock.Calls[1]);
+        }
+
+        private static void TestSettingsRoundTrip()
+        {
+            string tmpPath = Path.Combine(Path.GetTempPath(), "wc_test_settings_" + Guid.NewGuid().ToString("N") + ".ini");
+            try
+            {
+                var s = new AppSettings
+                {
+                    Sensitivity = 1.8,
+                    DeadzoneDps = 4.5,
+                    InvertX = true,
+                    InvertY = false
+                };
+                s.Save(tmpPath);
+
+                AppSettings loaded = AppSettings.Load(tmpPath);
+                Assert(Math.Abs(loaded.Sensitivity - 1.8) < 0.01, "Sensitivity round-trip mismatch");
+                Assert(Math.Abs(loaded.DeadzoneDps - 4.5) < 0.01, "Deadzone round-trip mismatch");
+                Assert(loaded.InvertX && !loaded.InvertY, "Invert flags mismatch");
+            }
+            finally
+            {
+                if (File.Exists(tmpPath)) File.Delete(tmpPath);
+            }
         }
     }
 }
