@@ -1,0 +1,4 @@
+node_modules/
+watch-app/dist/
+pc-server/bin/
+*.log

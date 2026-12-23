@@ -1,0 +1,17 @@
+{
+  "name": "amazfit-watch-control",
+  "version": "1.0.0",
+  "description": "Direct BLE PC Touchpad, Gyro Air Mouse, Presentation & Media Remote for Amazfit Active 2 Round",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/protocol.test.mjs",
+    "login": "node scripts/zeus.js login",
+    "dev": "node scripts/zeus.js dev",
+    "preview": "node scripts/zeus.js preview",
+    "bridge": "node scripts/zeus.js bridge",
+    "build": "node scripts/zeus.js build"
+  },
+  "devDependencies": {
+    "@zeppos/zeus-cli": "1.7.10"
+  }
+}

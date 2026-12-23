@@ -1,0 +1,60 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 1092451,
+    "appName": "Watch Control",
+    "appType": "app",
+    "version": {
+      "code": 1,
+      "name": "1.0.0"
+    },
+    "vender": "watch-control",
+    "description": "Direct BLE PC Remote: Touchpad, Gyro Air Mouse, Presentation & Media for Amazfit Active 2",
+    "icon": "icon.png"
+  },
+  "permissions": [
+    "device:os.gyroscope"
+  ],
+  "runtime": {
+    "apiVersion": {
+      "compatible": "3.0.0",
+      "target": "3.0.0",
+      "minVersion": "3.0.0"
+    }
+  },
+  "targets": {
+    "active2-round": {
+      "module": {
+        "page": {
+          "pages": [
+            "page/index",
+            "page/touchpad",
+            "page/gyro",
+            "page/presentation",
+            "page/media"
+          ]
+        }
+      },
+      "platforms": [
+        { "name": "Amazfit Active 2", "deviceSource": 8913152 },
+        { "name": "Amazfit Active 2", "deviceSource": 8913153 },
+        { "name": "Amazfit Active 2", "deviceSource": 8913155 },
+        { "name": "Amazfit Active 2", "deviceSource": 8913159 },
+        { "name": "Amazfit Active 2", "deviceSource": 10092800 },
+        { "name": "Amazfit Active 2", "deviceSource": 10092801 },
+        { "name": "Amazfit Active 2", "deviceSource": 10092803 },
+        { "name": "Amazfit Active 2", "deviceSource": 10092807 }
+      ],
+      "designWidth": 466
+    }
+  },
+  "i18n": {
+    "en-US": {
+      "appName": "Watch Control"
+    },
+    "id-ID": {
+      "appName": "Watch Control"
+    }
+  },
+  "defaultLanguage": "en-US"
+}
