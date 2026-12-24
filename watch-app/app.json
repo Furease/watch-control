@@ -13,7 +13,8 @@
     "icon": "icon.png"
   },
   "permissions": [
-    "device:os.gyroscope"
+    "device:os.gyroscope",
+    "device:os.accelerometer"
   ],
   "runtime": {
     "apiVersion": {
@@ -31,7 +32,8 @@
             "page/touchpad",
             "page/gyro",
             "page/presentation",
-            "page/media"
+            "page/media",
+            "page/vr"
           ]
         }
       },

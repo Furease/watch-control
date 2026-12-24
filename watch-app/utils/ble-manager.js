@@ -8,6 +8,7 @@ import {
   encodePresentCmd,
   encodeMediaCmd,
   encodeGyroDelta,
+  encodeImu6Dof,
   encodePing,
   abToMac,
   macToAb,
@@ -15,6 +16,7 @@ import {
 } from './protocol'
 
 const STREAM_INTERVAL_MS = 28
+const IMU_INTERVAL_MS = 24
 
 export class BlePcManager {
   constructor() {
@@ -311,6 +313,15 @@ export class BlePcManager {
     return false
   }
 
+  canSendImuNow() {
+    const now = Date.now()
+    if (now - this.lastFastSendMs >= IMU_INTERVAL_MS) {
+      this.lastFastSendMs = now
+      return true
+    }
+    return false
+  }
+
   sendMouseMove(dx, dy) {
     if (dx === 0 && dy === 0) return false
     return this._write(encodeMouseMove(this._nextSeq(), dx, dy), true)
@@ -336,6 +347,13 @@ export class BlePcManager {
   sendGyroDelta(yawDps, pitchDps, recenter = false) {
     return this._write(
       encodeGyroDelta(this._nextSeq(), yawDps, pitchDps, recenter),
+      !recenter
+    )
+  }
+
+  sendImu6Dof(ax, ay, az, gxDps, gyDps, gzDps, dtMs, recenter = false) {
+    return this._write(
+      encodeImu6Dof(this._nextSeq(), ax, ay, az, gxDps, gyDps, gzDps, dtMs, recenter),
       !recenter
     )
   }

@@ -10,6 +10,7 @@ namespace WatchControlServer
         PresentCmd = 0x04,
         MediaCmd = 0x05,
         GyroDelta = 0x06,
+        Imu6Dof = 0x07,
         Ping = 0x0F
     }
 
@@ -56,6 +57,14 @@ namespace WatchControlServer
         public short Arg2;
         public byte Byte1;
         public byte Byte2;
+        // 6-DoF IMU fields (Opcode 0x07)
+        public short Ax;
+        public short Ay;
+        public short Az;
+        public short Gx10;
+        public short Gy10;
+        public short Gz10;
+        public byte DtMs;
     }
 
     public static class Protocol
@@ -115,6 +124,18 @@ namespace WatchControlServer
                     packet.Arg1 = ReadInt16LE(data, 2); // yawDps * 10
                     packet.Arg2 = ReadInt16LE(data, 4); // pitchDps * 10
                     packet.Byte1 = data[6];             // flags (bit 0 = recenter)
+                    return true;
+
+                case WatchOpcode.Imu6Dof:
+                    if (data.Length < 16) return false;
+                    packet.Ax = ReadInt16LE(data, 2);   // cm/s^2
+                    packet.Ay = ReadInt16LE(data, 4);   // cm/s^2
+                    packet.Az = ReadInt16LE(data, 6);   // cm/s^2
+                    packet.Gx10 = ReadInt16LE(data, 8); // DPS * 10
+                    packet.Gy10 = ReadInt16LE(data, 10);// DPS * 10
+                    packet.Gz10 = ReadInt16LE(data, 12);// DPS * 10
+                    packet.DtMs = data[14];             // 1..255 ms
+                    packet.Byte1 = data[15];            // flags (bit 0 = reset yaw)
                     return true;
 
                 case WatchOpcode.Ping:

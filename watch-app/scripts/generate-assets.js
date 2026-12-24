@@ -529,5 +529,31 @@ writePng(
   )
 )
 
+// 22. VR 6-DoF Tracker Cube (44x44) — crisp isometric hexagon cube with orange center sensor node
+writePng(
+  path.join(ICONS_DIR, 'vr.png'),
+  44,
+  44,
+  renderCanvas(
+    44,
+    44,
+    layer([
+      // Outer isometric hexagon edges
+      [(x, y) => sdSegment(x, y, 22, 6, 36, 14, 1.2), INK],
+      [(x, y) => sdSegment(x, y, 36, 14, 36, 30, 1.2), INK],
+      [(x, y) => sdSegment(x, y, 36, 30, 22, 38, 1.2), INK],
+      [(x, y) => sdSegment(x, y, 22, 38, 8, 30, 1.2), INK],
+      [(x, y) => sdSegment(x, y, 8, 30, 8, 14, 1.2), INK],
+      [(x, y) => sdSegment(x, y, 8, 14, 22, 6, 1.2), INK],
+      // Inner isometric Y-spokes
+      [(x, y) => sdSegment(x, y, 22, 22, 22, 38, 1.05), INK_DIM],
+      [(x, y) => sdSegment(x, y, 22, 22, 8, 14, 1.05), INK_DIM],
+      [(x, y) => sdSegment(x, y, 22, 22, 36, 14, 1.05), INK_DIM],
+      // Signal Orange central IMU core node
+      [(x, y) => sdCircle(x, y, 22, 22, 3.4), ORANGE],
+    ])
+  )
+)
+
 const files = fs.readdirSync(ICONS_DIR)
 console.log(`Generated icon.png (124x124) + ${files.length} icons in ${ICONS_DIR}`)

@@ -34,6 +34,7 @@ const {
   encodePresentCmd,
   encodeMediaCmd,
   encodeGyroDelta,
+  encodeImu6Dof,
   encodePing,
   computeTouchDelta,
   mapGyroToAirMouse,
@@ -88,6 +89,23 @@ test('encodeGyroDelta scales DPS by 10 and sets recenter bit', () => {
 
 test('encodePing creates 2-byte ping frame', () => {
   assert.deepEqual(Array.from(encodePing(11)), [11, OPCODE.PING])
+})
+
+test('encodeImu6Dof matches PC Protocol.cs 16-byte little-endian layout', () => {
+  // Matches pc-server/src/Tests.cs TestParseImu6Dof
+  const pkt = encodeImu6Dof(12, -100, 250, 981, -15.5, 42.0, 90.0, 25, true)
+  assert.deepEqual(Array.from(pkt), [
+    12,
+    OPCODE.IMU_6DOF,
+    0x9c, 0xff,
+    0xfa, 0x00,
+    0xd5, 0x03,
+    0x65, 0xff,
+    0xa4, 0x01,
+    0x84, 0x03,
+    25,
+    0x01,
+  ])
 })
 
 test('computeTouchDelta scales and accelerates movement', () => {

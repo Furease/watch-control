@@ -20,6 +20,7 @@ namespace WatchControlServer
             bool consoleMode = false;
             bool dryRun = false;
             bool showHelp = false;
+            bool openVrMonitor = false;
 
             string settingsPath = AppSettings.GetDefaultPath();
             AppSettings settings = AppSettings.Load(settingsPath);
@@ -34,6 +35,10 @@ namespace WatchControlServer
                 else if (arg == "--console")
                 {
                     consoleMode = true;
+                }
+                else if (arg == "--vr-monitor")
+                {
+                    openVrMonitor = true;
                 }
                 else if (arg == "--dry-run")
                 {
@@ -111,7 +116,7 @@ namespace WatchControlServer
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new TrayAppContext(settings, settingsPath, new Win32InputInjector()));
+                Application.Run(new TrayAppContext(settings, settingsPath, new Win32InputInjector(), openVrMonitor));
                 return 0;
             }
         }
@@ -126,9 +131,11 @@ namespace WatchControlServer
                 InvertX = settings.InvertX,
                 InvertY = settings.InvertY
             };
-            var dispatcher = new PacketDispatcher(injector, gyro);
+            using (var vrHub = new VrMotionHub(settings.EnableSlimeVr, settings.EnableOpenTrack, settings.VrVerticalMount))
+            {
+                var dispatcher = new PacketDispatcher(injector, gyro, vrHub);
 
-            using (var server = new BleGattServer(dispatcher))
+                using (var server = new BleGattServer(dispatcher))
             {
                 server.OnLog += delegate(string msg)
                 {
@@ -219,6 +226,7 @@ namespace WatchControlServer
                 Console.WriteLine("\nMenghentikan BLE GATT Server...");
                 server.Stop();
                 Console.WriteLine("Selesai.");
+                }
             }
 
             return 0;
@@ -228,6 +236,7 @@ namespace WatchControlServer
         {
             Console.WriteLine("WatchControlServer.exe [options]");
             Console.WriteLine("  (tanpa argumen)        Jalankan di Windows System Tray (tanpa jendela terminal)");
+            Console.WriteLine("  --vr-monitor           Buka jendela 3D VR Motion Monitor saat startup");
             Console.WriteLine("  --console              Jalankan dengan log terminal interaktif");
             Console.WriteLine("  --test                 Jalankan automated unit test");
             Console.WriteLine("  --dry-run              Log perintah BLE tanpa menggerakkan kursor/keyboard");

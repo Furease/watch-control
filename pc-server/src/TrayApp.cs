@@ -20,14 +20,18 @@ namespace WatchControlServer
         private readonly AppSettings _settings;
         private readonly string _settingsPath;
         private readonly GyroProcessor _gyro;
+        private readonly VrMotionHub _vrHub;
         private readonly PacketDispatcher _dispatcher;
 
         private BleGattServer _server;
+        private VrMonitorForm _vrForm;
         private readonly NotifyIcon _notifyIcon;
         private readonly ContextMenuStrip _menu;
         private readonly ToolStripMenuItem _statusItem;
         private readonly ToolStripMenuItem _lastEventItem;
         private readonly ToolStripMenuItem _copyMacItem;
+        private readonly ToolStripMenuItem _slimeVrItem;
+        private readonly ToolStripMenuItem _openTrackItem;
         private readonly ToolStripMenuItem _sensMenu;
         private readonly ToolStripMenuItem _invertXItem;
         private readonly ToolStripMenuItem _invertYItem;
@@ -45,7 +49,7 @@ namespace WatchControlServer
         private bool _exiting;
         private bool _showingLiveGreen;
 
-        public TrayAppContext(AppSettings settings, string settingsPath, IInputInjector injector)
+        public TrayAppContext(AppSettings settings, string settingsPath, IInputInjector injector, bool openMonitorOnStart)
         {
             _settings = settings;
             _settingsPath = settingsPath;
@@ -56,7 +60,8 @@ namespace WatchControlServer
                 InvertX = settings.InvertX,
                 InvertY = settings.InvertY
             };
-            _dispatcher = new PacketDispatcher(injector, _gyro);
+            _vrHub = new VrMotionHub(settings.EnableSlimeVr, settings.EnableOpenTrack, settings.VrVerticalMount);
+            _dispatcher = new PacketDispatcher(injector, _gyro, _vrHub);
             _lastErrorMessage = "";
 
             _iconIdle = CreateTrayIcon(Color.FromArgb(255, 92, 0));     // Signal Orange: BLE advertising ready
@@ -72,6 +77,23 @@ namespace WatchControlServer
             _lastEventItem = new ToolStripMenuItem("Menunggu koneksi jam");
             _lastEventItem.Enabled = false;
             _menu.Items.Add(_lastEventItem);
+
+            _menu.Items.Add(new ToolStripSeparator());
+
+            var vrMonitorItem = new ToolStripMenuItem("Open 3D VR Motion Monitor", null, OnOpenVrMonitor);
+            vrMonitorItem.Font = new Font(vrMonitorItem.Font, FontStyle.Bold);
+            _menu.Items.Add(vrMonitorItem);
+
+            _slimeVrItem = new ToolStripMenuItem("SlimeVR UDP (:6969)", null, OnToggleSlimeVr);
+            _slimeVrItem.Checked = _settings.EnableSlimeVr;
+            _menu.Items.Add(_slimeVrItem);
+
+            _openTrackItem = new ToolStripMenuItem("OpenTrack UDP (:4242)", null, OnToggleOpenTrack);
+            _openTrackItem.Checked = _settings.EnableOpenTrack;
+            _menu.Items.Add(_openTrackItem);
+
+            var resetYawItem = new ToolStripMenuItem("Reset VR Yaw (Recenter)", null, delegate { _vrHub.ResetYaw(); });
+            _menu.Items.Add(resetYawItem);
 
             _menu.Items.Add(new ToolStripSeparator());
 
@@ -138,6 +160,10 @@ namespace WatchControlServer
                 _startupTimer.Stop();
                 _uiSync = SynchronizationContext.Current;
                 BeginStartBleServer(true);
+                if (openMonitorOnStart)
+                {
+                    OpenVrMonitorWindow();
+                }
             };
             _startupTimer.Start();
         }
@@ -275,6 +301,7 @@ namespace WatchControlServer
 
         private void OnUiTimerTick(object sender, EventArgs e)
         {
+            _vrHub.TickMaintenance();
             RefreshTrayVisuals();
         }
 
@@ -323,6 +350,8 @@ namespace WatchControlServer
             _autoStartItem.Checked = AutoStartManager.IsEnabled();
             _invertXItem.Checked = _gyro.InvertX;
             _invertYItem.Checked = _gyro.InvertY;
+            _slimeVrItem.Checked = _vrHub.SlimeVrEnabled;
+            _openTrackItem.Checked = _vrHub.OpenTrackEnabled;
             UpdateSensitivityChecks();
 
             if (_bleStarting)
@@ -419,6 +448,53 @@ namespace WatchControlServer
             }
         }
 
+        private void OnOpenVrMonitor(object sender, EventArgs e)
+        {
+            OpenVrMonitorWindow();
+        }
+
+        private void OpenVrMonitorWindow()
+        {
+            if (_vrForm == null || _vrForm.IsDisposed)
+            {
+                _vrForm = new VrMonitorForm(_vrHub, delegate(bool slimeOn, bool otOn, bool vertMount)
+                {
+                    _settings.EnableSlimeVr = slimeOn;
+                    _settings.EnableOpenTrack = otOn;
+                    _settings.VrVerticalMount = vertMount;
+                    _settings.Save(_settingsPath);
+                });
+            }
+            if (!_vrForm.Visible)
+            {
+                _vrForm.Show();
+            }
+            if (_vrForm.WindowState == FormWindowState.Minimized)
+            {
+                _vrForm.WindowState = FormWindowState.Normal;
+            }
+            _vrForm.BringToFront();
+            _vrForm.Activate();
+        }
+
+        private void OnToggleSlimeVr(object sender, EventArgs e)
+        {
+            bool next = !_vrHub.SlimeVrEnabled;
+            _vrHub.SetSlimeVrEnabled(next);
+            _settings.EnableSlimeVr = next;
+            _slimeVrItem.Checked = next;
+            _settings.Save(_settingsPath);
+        }
+
+        private void OnToggleOpenTrack(object sender, EventArgs e)
+        {
+            bool next = !_vrHub.OpenTrackEnabled;
+            _vrHub.SetOpenTrackEnabled(next);
+            _settings.EnableOpenTrack = next;
+            _openTrackItem.Checked = next;
+            _settings.Save(_settingsPath);
+        }
+
         private void OnRestartBle(object sender, EventArgs e)
         {
             BeginStartBleServer(true);
@@ -444,6 +520,14 @@ namespace WatchControlServer
                 _uiTimer.Dispose();
             }
             StopBleServer();
+            if (_vrForm != null && !_vrForm.IsDisposed)
+            {
+                try { _vrForm.Close(); _vrForm.Dispose(); } catch { }
+            }
+            if (_vrHub != null)
+            {
+                try { _vrHub.Dispose(); } catch { }
+            }
             if (_notifyIcon != null)
             {
                 _notifyIcon.Visible = false;

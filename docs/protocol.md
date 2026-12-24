@@ -30,6 +30,7 @@ Semua paket ditulis ke `Command Characteristic` (`...0002`):
 | `0x04` | `PRESENT_CMD` | 3 B | `[seq:u8, 0x04, cmd:u8]` | `WriteWithResponse` |
 | `0x05` | `MEDIA_CMD` | 3 B | `[seq:u8, 0x05, cmd:u8]` | `WriteWithResponse` |
 | `0x06` | `GYRO_DELTA` | 7 B | `[seq:u8, 0x06, yawDps10:i16LE, pitchDps10:i16LE, flags:u8]` | `WriteWithoutResponse` (atau `WithResponse` saat `recenter`) |
+| `0x07` | `IMU_6DOF` | 16 B | `[seq:u8, 0x07, ax:i16LE, ay:i16LE, az:i16LE, gx10:i16LE, gy10:i16LE, gz10:i16LE, dtMs:u8, flags:u8]` | `WriteWithoutResponse` (atau `WithResponse` saat `recenter`) |
 | `0x0F` | `PING` | 2 B | `[seq:u8, 0x0F]` | `WriteWithResponse` |
 
 ### Detail Konstanta Payload
@@ -62,6 +63,19 @@ Semua paket ditulis ke `Command Characteristic` (`...0002`):
 - `yawDps10`: Kecepatan sudut horizontal (derajat/detik × 10) setelah dikurangi bias kalibrasi di jam.
 - `pitchDps10`: Kecepatan sudut vertikal (derajat/detik × 10) setelah dikurangi bias kalibrasi di jam.
 - `flags`: Bit `0` (`0x01`) = `RECENTER` (mereset filter EMA dan akumulator sub-piksel di PC).
+
+#### `IMU_6DOF` (`0x07`) — VR Motion Tracker
+- `ax, ay, az` (`int16 LE`): Pembacaan `Accelerometer` mentah dalam $\text{cm/s}^2$ ($1g \approx 981$).
+- `gx10, gy10, gz10` (`int16 LE`): Pembacaan `Gyroscope` terkalibrasi bias dalam $\text{DPS} \times 10$.
+- `dtMs` (`uint8`): Selang waktu sejak paket sebelumnya (`1..255` ms) untuk integrasi filter **Madgwick AHRS 6-DoF** di PC.
+- `flags`: Bit `0` (`0x01`) = `RESET YAW / RECENTER` (meluruskan *yaw* ke `0°`).
+
+---
+
+## 4. Jembatan UDP VR di PC (`pc-server/src/VrBridges.cs`)
+
+- **SlimeVR (`127.0.0.1:6969`, Big-Endian):** Mengirim `PACKET_HANDSHAKE (3)` (protocol v17), `PACKET_SENSOR_INFO (15)`, `PACKET_ROTATION_DATA (17)` (31 byte, quaternion `x, y, z, w`), `PACKET_ACCEL (4)` (25 byte, akselerasi linear tanpa gravitasi), `PACKET_HEARTBEAT (0)`, serta membalas `PACKET_PING_PONG (10)`.
+- **OpenTrack (`127.0.0.1:4242`, Little-Endian):** Mengirim paket tetap 48 byte berisi 6 `double` (`0, 0, 0, yawDeg, pitchDeg, rollDeg`).
 
 ---
 

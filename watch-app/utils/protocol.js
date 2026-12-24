@@ -71,6 +71,26 @@ export function encodeGyroDelta(seq, yawDps, pitchDps, recenter = false) {
   return buf
 }
 
+/**
+ * Encodes a 16-byte 6-DoF IMU packet (Accel cm/s^2 + Gyro DPS*10 + dtMs + flags)
+ * matching pc-server/src/Protocol.cs WatchOpcode.Imu6Dof (0x07).
+ */
+export function encodeImu6Dof(seq, ax, ay, az, gxDps, gyDps, gzDps, dtMs, recenter = false) {
+  const buf = new Uint8Array(16)
+  buf[0] = seq & 0xff
+  buf[1] = OPCODE.IMU_6DOF
+  writeInt16LE(buf, 2, ax)
+  writeInt16LE(buf, 4, ay)
+  writeInt16LE(buf, 6, az)
+  writeInt16LE(buf, 8, gxDps * 10)
+  writeInt16LE(buf, 10, gyDps * 10)
+  writeInt16LE(buf, 12, gzDps * 10)
+  const clampedDt = Math.max(1, Math.min(255, Math.round(dtMs || 25)))
+  buf[14] = clampedDt & 0xff
+  buf[15] = recenter ? 0x01 : 0x00
+  return buf
+}
+
 export function encodePing(seq) {
   const buf = new Uint8Array(2)
   buf[0] = seq & 0xff

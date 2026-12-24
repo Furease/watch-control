@@ -11,6 +11,7 @@ namespace WatchControlServer
     {
         private readonly IInputInjector _injector;
         private readonly GyroProcessor _gyro;
+        private readonly VrMotionHub _vrHub;
         private readonly SequenceDeduplicator _discreteDedup;
         private readonly object _lock = new object();
 
@@ -22,9 +23,15 @@ namespace WatchControlServer
         public GyroProcessor Gyro { get { return _gyro; } }
 
         public PacketDispatcher(IInputInjector injector, GyroProcessor gyro)
+            : this(injector, gyro, null)
+        {
+        }
+
+        public PacketDispatcher(IInputInjector injector, GyroProcessor gyro, VrMotionHub vrHub)
         {
             _injector = injector;
             _gyro = gyro;
+            _vrHub = vrHub;
             _discreteDedup = new SequenceDeduplicator(250);
             LastEventSummary = "Menunggu koneksi jam...";
             LastPacketUtc = DateTime.MinValue;
@@ -95,6 +102,16 @@ namespace WatchControlServer
                         LastEventSummary = (pkt.Byte1 & 0x01) != 0
                             ? "GYRO RECENTER"
                             : string.Format("GYRO yaw={0:F1} pitch={1:F1} -> dx={2}, dy={3}", pkt.Arg1 / 10.0, pkt.Arg2 / 10.0, gdx, gdy);
+                        break;
+
+                    case WatchOpcode.Imu6Dof:
+                        if (_vrHub != null)
+                        {
+                            _vrHub.OnImuSample(pkt.Ax, pkt.Ay, pkt.Az, pkt.Gx10, pkt.Gy10, pkt.Gz10, pkt.DtMs, pkt.Byte1);
+                        }
+                        LastEventSummary = (pkt.Byte1 & 0x01) != 0
+                            ? "VR YAW RESET"
+                            : string.Format("VR IMU a=({0},{1},{2}) g=({3:F0},{4:F0},{5:F0})", pkt.Ax, pkt.Ay, pkt.Az, pkt.Gx10 / 10.0, pkt.Gy10 / 10.0, pkt.Gz10 / 10.0);
                         break;
 
                     case WatchOpcode.Ping:

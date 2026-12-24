@@ -119,25 +119,26 @@ Page({
   },
 
   renderConnectedDial() {
-    // 4 symmetrical matte circular instrument dials inside the 466x466 round face
+    // 5 symmetrical circular instrument dials in a balanced 2 + 3 cluster inside 466x466 round face
     const dials = [
-      { label: 'Pad', icon: 'icons/touchpad.png', x: 94, y: 98, url: 'page/touchpad' },
-      { label: 'Gyro', icon: 'icons/gyro.png', x: 248, y: 98, url: 'page/gyro' },
-      { label: 'Slides', icon: 'icons/slides.png', x: 94, y: 244, url: 'page/presentation' },
-      { label: 'Media', icon: 'icons/media.png', x: 248, y: 244, url: 'page/media' },
+      { label: 'Pad', icon: 'icons/touchpad.png', x: 112, y: 94, url: 'page/touchpad', accent: false },
+      { label: 'Gyro', icon: 'icons/gyro.png', x: 246, y: 94, url: 'page/gyro', accent: false },
+      { label: 'Slides', icon: 'icons/slides.png', x: 50, y: 224, url: 'page/presentation', accent: false },
+      { label: 'VR', icon: 'icons/vr.png', x: 179, y: 224, url: 'page/vr', accent: true },
+      { label: 'Media', icon: 'icons/media.png', x: 308, y: 224, url: 'page/media', accent: false },
     ]
 
     for (let i = 0; i < dials.length; i++) {
       const d = dials[i]
-      const size = 124
+      const size = 108
 
       this.add(widget.BUTTON, {
         x: d.x,
         y: d.y,
         w: size,
         h: size,
-        radius: 62,
-        normal_color: COLORS.SURFACE,
+        radius: 54,
+        normal_color: d.accent ? COLORS.SURFACE_ELEV : COLORS.SURFACE,
         press_color: COLORS.SURFACE_PRESS,
         text: '',
         click_func: () => {
@@ -150,27 +151,27 @@ Page({
         y: d.y,
         w: size,
         h: size,
-        radius: 62,
-        line_width: 1,
-        color: COLORS.HAIRLINE,
+        radius: 54,
+        line_width: d.accent ? 2 : 1,
+        color: d.accent ? COLORS.ACCENT : COLORS.HAIRLINE,
       })
       ring.setEnable(false)
 
       const img = this.add(widget.IMG, {
-        x: d.x + 40,
-        y: d.y + 24,
+        x: d.x + 32,
+        y: d.y + 18,
         src: d.icon,
       })
       img.setEnable(false)
 
       const txt = this.add(widget.TEXT, {
-        x: d.x + 12,
-        y: d.y + 76,
-        w: size - 24,
-        h: 26,
+        x: d.x + 8,
+        y: d.y + 68,
+        w: size - 16,
+        h: 24,
         text: d.label,
-        text_size: 18,
-        color: COLORS.INK_SOFT,
+        text_size: 16,
+        color: d.accent ? COLORS.INK : COLORS.INK_SOFT,
         align_h: align.CENTER_H,
         align_v: align.CENTER_V,
       })
@@ -181,7 +182,7 @@ Page({
     const sens = this.app.globalData.getSensitivity()
     createPillButton({
       x: 132,
-      y: 386,
+      y: 374,
       w: 118,
       h: 46,
       text: sens.label,
@@ -196,7 +197,7 @@ Page({
 
     createIconButton({
       x: 262,
-      y: 386,
+      y: 374,
       w: 72,
       h: 46,
       radius: 23,

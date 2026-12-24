@@ -11,6 +11,9 @@ namespace WatchControlServer
         public double DeadzoneDps { get; set; }
         public bool InvertX { get; set; }
         public bool InvertY { get; set; }
+        public bool EnableSlimeVr { get; set; }
+        public bool EnableOpenTrack { get; set; }
+        public bool VrVerticalMount { get; set; }
 
         public AppSettings()
         {
@@ -18,6 +21,9 @@ namespace WatchControlServer
             DeadzoneDps = 3.5;
             InvertX = false;
             InvertY = false;
+            EnableSlimeVr = true;
+            EnableOpenTrack = false;
+            VrVerticalMount = false;
         }
 
         public static string GetDefaultPath()
@@ -71,6 +77,18 @@ namespace WatchControlServer
                     {
                         settings.InvertY = (val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase));
                     }
+                    else if (key == "enableslimevr")
+                    {
+                        settings.EnableSlimeVr = (val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase));
+                    }
+                    else if (key == "enableopentrack")
+                    {
+                        settings.EnableOpenTrack = (val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase));
+                    }
+                    else if (key == "vrverticalmount")
+                    {
+                        settings.VrVerticalMount = (val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase));
+                    }
                 }
             }
             catch
@@ -92,11 +110,14 @@ namespace WatchControlServer
 
                 string content = string.Format(
                     CultureInfo.InvariantCulture,
-                    "# Watch Control PC Server Settings\r\nsensitivity={0:F2}\r\ndeadzone={1:F1}\r\ninvertX={2}\r\ninvertY={3}\r\n",
+                    "# Watch Control PC Server Settings\r\nsensitivity={0:F2}\r\ndeadzone={1:F1}\r\ninvertX={2}\r\ninvertY={3}\r\nenableSlimeVr={4}\r\nenableOpenTrack={5}\r\nvrVerticalMount={6}\r\n",
                     Sensitivity,
                     DeadzoneDps,
                     InvertX ? "true" : "false",
-                    InvertY ? "true" : "false"
+                    InvertY ? "true" : "false",
+                    EnableSlimeVr ? "true" : "false",
+                    EnableOpenTrack ? "true" : "false",
+                    VrVerticalMount ? "true" : "false"
                 );
                 File.WriteAllText(path, content);
             }

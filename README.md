@@ -5,9 +5,10 @@ Aplikasi custom untuk mengendalikan komputer **Windows** secara langsung dari sm
 ## Fitur Utama
 
 1. **Touchpad** — Geser jari untuk menggerakkan kursor, tap untuk klik kiri, double-tap untuk double-click, tombol klik kanan, mode **Scroll**, dan **Drag Lock**.
-2. **Gyro Air Mouse** — Gerakkan pergelangan tangan untuk mengarahkan kursor dengan auto-kalibrasi drift (0.5 detik), tombol **Pause/Resume (Clutch)**, **Reset/Recenter**, pengatur sensitivitas (`1.0x / 1.5x / 2.2x`), dan dukungan tangan kiri/kanan (`L-WR / R-WR`).
-3. **Mode Presentasi (Slides)** — Tombol raksasa `< PREV` dan `NEXT >`, `F5` (Start), `ESC` (Exit), `BLACK (B)`, serta toggle **Gyro Pointer** untuk menunjuk elemen di layar saat presentasi.
-4. **Kontrol Media** — `Play / Pause`, `Prev / Next Track`, `Vol +`, `Vol -`, dan `Mute`.
+2. **Gyro Air Mouse** — Naik/turun lengan untuk vertikal dan geser lengan kiri/kanan untuk horizontal, auto-kalibrasi drift (0.5 detik), tombol **Pause/Resume (Clutch)**, **Reset/Recenter**, klik kiri/kanan dengan **goyang pergelangan ke kiri/kanan** (*anti-rebound* + *cursor freeze*), pengatur sensitivitas (`1.0× / 1.5× / 2.2×`), dan dukungan tangan kiri/kanan (`Left / Right`).
+3. **VR 6-DoF Motion Tracker** — Streaming `Accelerometer` + `Gyroscope` (16 byte/paket via Direct BLE) → **Madgwick 6-DoF AHRS** di PC → **Live 3D VR Motion Monitor** (60 FPS) + jembatan UDP **SlimeVR (`127.0.0.1:6969`)** untuk SteamVR/VRChat & **OpenTrack (`127.0.0.1:4242`)** untuk simulasi PC.
+4. **Mode Presentasi (Slides)** — Clicker asimetris dengan tombol **Next** dominan, `F5`, `ESC`, `Blank (B)`, serta toggle **Laser** (Gyro Pointer).
+5. **Kontrol Media** — `Play / Pause`, `Prev / Next Track`, `Vol +`, `Vol -`, dan `Mute`.
 
 ---
 
@@ -40,6 +41,7 @@ Pastikan **Bluetooth Windows dalam keadaan menyala** (tidak perlu pairing manual
 ### Cara Tanpa Command (Direkomendasikan)
 1. Buka folder `d:\Work\watch-control\pc-server\bin\` dan **double-click `WatchControlServer.exe`** (langsung berjalan senyap di **System Tray** pojok kanan bawah taskbar tanpa jendela terminal).
 2. **Klik kanan ikon Watch Control di System Tray** untuk:
+   - **Open 3D VR Motion Monitor** — membuka jendela visualisasi 3D jam/tracker real-time (60 FPS), telemetri Euler/Quaternion/Hz, tombol **Reset Yaw**, serta saklar **SlimeVR UDP (`:6969`)** dan **OpenTrack UDP (`:4242`)**.
    - Melihat status BLE & **Copy Bluetooth MAC** PC Anda.
    - Mengatur **Sensitivity** (`0.6x`–`2.4x`) serta **Invert Gyro X/Y** (tersimpan otomatis).
    - Mengaktifkan **Start with Windows** — server otomatis aktif setiap kali komputer dinyalakan, tanpa perlu dibuka manual lagi!
@@ -50,6 +52,7 @@ Pastikan **Bluetooth Windows dalam keadaan menyala** (tidak perlu pairing manual
 ```powershell
 cd d:\Work\watch-control\pc-server
 .\run.ps1                 # Jalankan di System Tray
+.\bin\WatchControlServer.exe --vr-monitor   # Langsung buka 3D VR Motion Monitor
 .\run.ps1 -Console        # Jalankan dengan log terminal interaktif
 .\run.ps1 -DryRun         # Mode log saja tanpa menggerakkan kursor
 .\run.ps1 -Rebuild        # Kompilasi ulang lalu jalankan
@@ -101,7 +104,8 @@ npm run preview
 | :--- | :--- | :--- | :--- | :--- |
 | **Touchpad** | Left Click *(2× = Double Click)* | Kembali ke Menu | Right Click | Toggle Drag Lock |
 | **Gyro Air Mouse** | Left Click *(2× = Double Click)* | Kembali ke Menu | Right Click | Pause / Resume Gyro |
-| **Slides** | Next Slide (`→`) | Kembali ke Menu | Prev Slide (`←`) | Toggle Gyro Pointer |
+| **VR 6-DoF** | Pause / Resume Tracking | Kembali ke Menu | **Reset Yaw (Recenter)** | Kalibrasi Ulang Gyro |
+| **Slides** | Next Slide (`→`) | Kembali ke Menu | Prev Slide (`←`) | Toggle Laser Pointer |
 | **Media** | Volume Up | Kembali ke Menu | Volume Down | Mute |
 
 > **Tip:** Pada mode **Gyro Air Mouse**, klik kiri/kanan memakai **tombol fisik** sangat disarankan agar kursor tidak bergeser akibat sentuhan jari di layar.

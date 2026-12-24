@@ -15,6 +15,7 @@ export const OPCODE = {
   PRESENT_CMD: 0x04,
   MEDIA_CMD: 0x05,
   GYRO_DELTA: 0x06,
+  IMU_6DOF: 0x07,
   PING: 0x0f,
 }
 

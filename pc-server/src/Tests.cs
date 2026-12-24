@@ -57,6 +57,9 @@ namespace WatchControlServer
             RunTest("GyroProcessor deadzone, movement, and recenter", TestGyroProcessor);
             RunTest("PacketDispatcher deduplication for discrete clicks", TestDispatcherDedup);
             RunTest("AppSettings save & load round-trip", TestSettingsRoundTrip);
+            RunTest("Parse IMU_6DOF 16-byte packet", TestParseImu6Dof);
+            RunTest("MadgwickAhrs 6-DoF convergence, yaw integration & ResetYaw", TestMadgwickAhrs);
+            RunTest("SlimeVR Big-Endian & OpenTrack 48-byte UDP packet encoders", TestVrUdpEncoders);
 
             Console.WriteLine(string.Format("=== Results: {0} passed, {1} failed ===", _passed, _failed));
             return _failed == 0 ? 0 : 1;
@@ -207,7 +210,10 @@ namespace WatchControlServer
                     Sensitivity = 1.8,
                     DeadzoneDps = 4.5,
                     InvertX = true,
-                    InvertY = false
+                    InvertY = false,
+                    EnableSlimeVr = true,
+                    EnableOpenTrack = true,
+                    VrVerticalMount = true
                 };
                 s.Save(tmpPath);
 
@@ -215,11 +221,92 @@ namespace WatchControlServer
                 Assert(Math.Abs(loaded.Sensitivity - 1.8) < 0.01, "Sensitivity round-trip mismatch");
                 Assert(Math.Abs(loaded.DeadzoneDps - 4.5) < 0.01, "Deadzone round-trip mismatch");
                 Assert(loaded.InvertX && !loaded.InvertY, "Invert flags mismatch");
+                Assert(loaded.EnableSlimeVr && loaded.EnableOpenTrack && loaded.VrVerticalMount, "VR settings mismatch");
             }
             finally
             {
                 if (File.Exists(tmpPath)) File.Delete(tmpPath);
             }
+        }
+
+        private static void TestParseImu6Dof()
+        {
+            // seq=12, op=0x07, ax=-100 (9C FF), ay=250 (FA 00), az=981 (D5 03),
+            // gx10=-155 (65 FF), gy10=420 (A4 01), gz10=900 (84 03), dtMs=25, flags=1
+            byte[] buf = new byte[]
+            {
+                12, 0x07,
+                0x9C, 0xFF, 0xFA, 0x00, 0xD5, 0x03,
+                0x65, 0xFF, 0xA4, 0x01, 0x84, 0x03,
+                25, 0x01
+            };
+            WatchPacket pkt;
+            Assert(Protocol.TryParse(buf, out pkt), "IMU_6DOF 16-byte packet should parse");
+            Assert(pkt.Opcode == WatchOpcode.Imu6Dof, "Opcode mismatch");
+            Assert(pkt.Ax == -100 && pkt.Ay == 250 && pkt.Az == 981, "Accel mismatch");
+            Assert(pkt.Gx10 == -155 && pkt.Gy10 == 420 && pkt.Gz10 == 900, "Gyro mismatch");
+            Assert(pkt.DtMs == 25 && pkt.Byte1 == 1, "dtMs/flags mismatch");
+
+            // Truncated 15-byte IMU packet must fail
+            byte[] shortBuf = new byte[15];
+            shortBuf[1] = 0x07;
+            Assert(!Protocol.TryParse(shortBuf, out pkt), "Truncated IMU packet must fail");
+        }
+
+        private static void TestMadgwickAhrs()
+        {
+            var ahrs = new MadgwickAhrs(0.08);
+            // Stationary flat watch (gravity +981 cm/s^2 on Z) -> Pitch/Roll near 0, LinAccel near 0
+            for (int i = 0; i < 20; i++)
+            {
+                ahrs.Update(0, 0, 981, 0, 0, 0, 0.025);
+            }
+            double yaw, pitch, roll;
+            ahrs.GetEulerDegrees(false, out yaw, out pitch, out roll);
+            Assert(Math.Abs(pitch) < 1.0 && Math.Abs(roll) < 1.0, string.Format("Flat watch tilt error: p={0:F2} r={1:F2}", pitch, roll));
+            Assert(Math.Abs(ahrs.LinAz) < 0.2f, string.Format("Linear accel Z should be ~0, got {0:F2}", ahrs.LinAz));
+
+            // Rotate around +Z at +90 deg/sec for 1.0 second (40 steps * 0.025s) -> Yaw should reach ~+90 deg
+            for (int i = 0; i < 40; i++)
+            {
+                ahrs.Update(0, 0, 981, 0, 0, 90.0, 0.025);
+            }
+            ahrs.GetEulerDegrees(false, out yaw, out pitch, out roll);
+            Assert(yaw > 80.0 && yaw < 100.0, string.Format("Expected yaw ~90 deg, got {0:F2}", yaw));
+
+            QuaternionF q = ahrs.GetOrientation(false);
+            double qLen = Math.Sqrt(q.W * q.W + q.X * q.X + q.Y * q.Y + q.Z * q.Z);
+            Assert(Math.Abs(qLen - 1.0) < 0.001, "Quaternion must stay unit-length");
+
+            // ResetYaw must zero horizontal yaw immediately
+            ahrs.ResetYaw();
+            ahrs.GetEulerDegrees(false, out yaw, out pitch, out roll);
+            Assert(Math.Abs(yaw) < 1.0, string.Format("ResetYaw should zero yaw, got {0:F2}", yaw));
+        }
+
+        private static void TestVrUdpEncoders()
+        {
+            byte[] hs = VrPacketEncoder.BuildSlimeHandshake(1, "WatchControl-Active2", new byte[] { 1, 2, 3, 4, 5, 6 });
+            // Header int32 BE == 3
+            Assert(hs[0] == 0 && hs[1] == 0 && hs[2] == 0 && hs[3] == 3, "Handshake packet type mismatch");
+            Assert(hs.Length == 41 + "WatchControl-Active2".Length + 6, "Handshake length mismatch");
+
+            byte[] si = VrPacketEncoder.BuildSlimeSensorInfo(2, 0, 1, 0);
+            Assert(si.Length == 15 && si[3] == 15 && si[12] == 0 && si[13] == 1, "SensorInfo layout mismatch");
+
+            byte[] rot = VrPacketEncoder.BuildSlimeRotationData(3, 0, QuaternionF.Identity);
+            Assert(rot.Length == 31 && rot[3] == 17 && rot[12] == 0 && rot[13] == 1, "RotationData layout mismatch");
+            // Last quaternion float is W = 1.0f -> 0x3F800000 in Big-Endian at offsets 26..29
+            Assert(rot[26] == 0x3F && rot[27] == 0x80 && rot[28] == 0x00 && rot[29] == 0x00, "Quaternion W Big-Endian mismatch");
+
+            byte[] acc = VrPacketEncoder.BuildSlimeAccel(4, 0, 0f, 1f, 0f);
+            Assert(acc.Length == 25 && acc[3] == 4 && acc[24] == 0, "Accel packet layout mismatch");
+
+            byte[] ot = VrPacketEncoder.BuildOpenTrackPacket(0, 0, 0, 45.5, -12.25, 3.0);
+            Assert(ot.Length == 48, "OpenTrack packet must be 48 bytes");
+            Assert(Math.Abs(BitConverter.ToDouble(ot, 24) - 45.5) < 1e-6, "OpenTrack Yaw mismatch");
+            Assert(Math.Abs(BitConverter.ToDouble(ot, 32) - (-12.25)) < 1e-6, "OpenTrack Pitch mismatch");
+            Assert(Math.Abs(BitConverter.ToDouble(ot, 40) - 3.0) < 1e-6, "OpenTrack Roll mismatch");
         }
     }
 }
