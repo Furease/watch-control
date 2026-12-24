@@ -14,7 +14,8 @@
   },
   "permissions": [
     "device:os.gyroscope",
-    "device:os.accelerometer"
+    "device:os.accelerometer",
+    "device:os.compass"
   ],
   "runtime": {
     "apiVersion": {

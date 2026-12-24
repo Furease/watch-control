@@ -91,10 +91,10 @@ test('encodePing creates 2-byte ping frame', () => {
   assert.deepEqual(Array.from(encodePing(11)), [11, OPCODE.PING])
 })
 
-test('encodeImu6Dof matches PC Protocol.cs 16-byte little-endian layout', () => {
-  // Matches pc-server/src/Tests.cs TestParseImu6Dof
-  const pkt = encodeImu6Dof(12, -100, 250, 981, -15.5, 42.0, 90.0, 25, true)
-  assert.deepEqual(Array.from(pkt), [
+test('encodeImu6Dof matches PC Protocol.cs 16-byte & 18-byte (+Compass) layouts', () => {
+  // 16-byte without compass
+  const pkt16 = encodeImu6Dof(12, -100, 250, 981, -15.5, 42.0, 90.0, 25, true)
+  assert.deepEqual(Array.from(pkt16), [
     12,
     OPCODE.IMU_6DOF,
     0x9c, 0xff,
@@ -105,6 +105,22 @@ test('encodeImu6Dof matches PC Protocol.cs 16-byte little-endian layout', () => 
     0x84, 0x03,
     25,
     0x01,
+  ])
+
+  // 18-byte with calibrated compass 142.5 deg (1425 = 0x0591 -> 91 05) and flag 0x02
+  const pkt18 = encodeImu6Dof(15, 0, 0, 981, 0, 0, 0, 25, false, 142.5)
+  assert.deepEqual(Array.from(pkt18), [
+    15,
+    OPCODE.IMU_6DOF,
+    0x00, 0x00,
+    0x00, 0x00,
+    0xd5, 0x03,
+    0x00, 0x00,
+    0x00, 0x00,
+    0x00, 0x00,
+    25,
+    0x02,
+    0x91, 0x05,
   ])
 })
 

@@ -14,6 +14,9 @@ namespace WatchControlServer
         public bool EnableSlimeVr { get; set; }
         public bool EnableOpenTrack { get; set; }
         public bool VrVerticalMount { get; set; }
+        public bool ArmPivotEnabled { get; set; }
+        public double ArmLengthCm { get; set; }
+        public bool CompassFusionEnabled { get; set; }
 
         public AppSettings()
         {
@@ -24,6 +27,9 @@ namespace WatchControlServer
             EnableSlimeVr = true;
             EnableOpenTrack = false;
             VrVerticalMount = false;
+            ArmPivotEnabled = true;
+            ArmLengthCm = 40.0;
+            CompassFusionEnabled = true;
         }
 
         public static string GetDefaultPath()
@@ -89,6 +95,22 @@ namespace WatchControlServer
                     {
                         settings.VrVerticalMount = (val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase));
                     }
+                    else if (key == "armpivotenabled")
+                    {
+                        settings.ArmPivotEnabled = (val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase));
+                    }
+                    else if (key == "armlengthcm")
+                    {
+                        double d;
+                        if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out d) && d >= 15.0 && d <= 90.0)
+                        {
+                            settings.ArmLengthCm = d;
+                        }
+                    }
+                    else if (key == "compassfusionenabled")
+                    {
+                        settings.CompassFusionEnabled = (val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase));
+                    }
                 }
             }
             catch
@@ -110,14 +132,17 @@ namespace WatchControlServer
 
                 string content = string.Format(
                     CultureInfo.InvariantCulture,
-                    "# Watch Control PC Server Settings\r\nsensitivity={0:F2}\r\ndeadzone={1:F1}\r\ninvertX={2}\r\ninvertY={3}\r\nenableSlimeVr={4}\r\nenableOpenTrack={5}\r\nvrVerticalMount={6}\r\n",
+                    "# Watch Control PC Server Settings\r\nsensitivity={0:F2}\r\ndeadzone={1:F1}\r\ninvertX={2}\r\ninvertY={3}\r\nenableSlimeVr={4}\r\nenableOpenTrack={5}\r\nvrVerticalMount={6}\r\narmPivotEnabled={7}\r\narmLengthCm={8:F1}\r\ncompassFusionEnabled={9}\r\n",
                     Sensitivity,
                     DeadzoneDps,
                     InvertX ? "true" : "false",
                     InvertY ? "true" : "false",
                     EnableSlimeVr ? "true" : "false",
                     EnableOpenTrack ? "true" : "false",
-                    VrVerticalMount ? "true" : "false"
+                    VrVerticalMount ? "true" : "false",
+                    ArmPivotEnabled ? "true" : "false",
+                    ArmLengthCm,
+                    CompassFusionEnabled ? "true" : "false"
                 );
                 File.WriteAllText(path, content);
             }

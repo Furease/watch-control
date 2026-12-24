@@ -131,7 +131,14 @@ namespace WatchControlServer
                 InvertX = settings.InvertX,
                 InvertY = settings.InvertY
             };
-            using (var vrHub = new VrMotionHub(settings.EnableSlimeVr, settings.EnableOpenTrack, settings.VrVerticalMount))
+            using (var vrHub = new VrMotionHub(
+                settings.EnableSlimeVr,
+                settings.EnableOpenTrack,
+                settings.VrVerticalMount,
+                settings.ArmPivotEnabled,
+                settings.ArmLengthCm,
+                settings.CompassFusionEnabled
+            ))
             {
                 var dispatcher = new PacketDispatcher(injector, gyro, vrHub);
 

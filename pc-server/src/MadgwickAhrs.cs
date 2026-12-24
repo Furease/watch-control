@@ -39,6 +39,22 @@ namespace WatchControlServer
             float inv = (float)(1.0 / n);
             return new QuaternionF(q.W * inv, q.X * inv, q.Y * inv, q.Z * inv);
         }
+
+        public static QuaternionF Conjugate(QuaternionF q)
+        {
+            return new QuaternionF(q.W, -q.X, -q.Y, -q.Z);
+        }
+
+        public static void RotateVector(QuaternionF q, double vx, double vy, double vz, out double ox, out double oy, out double oz)
+        {
+            double tx = 2.0 * (q.Y * vz - q.Z * vy);
+            double ty = 2.0 * (q.Z * vx - q.X * vz);
+            double tz = 2.0 * (q.X * vy - q.Y * vx);
+
+            ox = vx + q.W * tx + (q.Y * tz - q.Z * ty);
+            oy = vy + q.W * ty + (q.Z * tx - q.X * tz);
+            oz = vz + q.W * tz + (q.X * ty - q.Y * tx);
+        }
     }
 
     /// <summary>
@@ -61,16 +77,29 @@ namespace WatchControlServer
         private double _yawOffsetRad = 0.0;
         private bool _initializedFromGravity = false;
 
+        // Arm-pivot unit vector in watch-local coordinates captured at ResetReference()
+        // Maps whatever physical watch axis points forward down the arm to world +Y (0, 1, 0)
+        private double _armLocalX = 0.0;
+        private double _armLocalY = 1.0;
+        private double _armLocalZ = 0.0;
+        private bool _hasArmReference = false;
+
         public double Beta { get; set; }
+        public double CompassGain { get; set; }
 
         public float LinAx { get; private set; }
         public float LinAy { get; private set; }
         public float LinAz { get; private set; }
         public float AccelG { get; private set; }
+        public bool CompassLocked { get; private set; }
+        public double LastCompassHeadingDeg { get; private set; }
 
         public MadgwickAhrs(double beta)
         {
             Beta = beta;
+            CompassGain = 0.45;
+            CompassLocked = false;
+            LastCompassHeadingDeg = -1.0;
         }
 
         public MadgwickAhrs() : this(0.08)
@@ -85,6 +114,12 @@ namespace WatchControlServer
             _q3 = 0.0;
             _yawOffsetRad = 0.0;
             _initializedFromGravity = false;
+            _armLocalX = 0.0;
+            _armLocalY = 1.0;
+            _armLocalZ = 0.0;
+            _hasArmReference = false;
+            CompassLocked = false;
+            LastCompassHeadingDeg = -1.0;
             LinAx = 0f;
             LinAy = 0f;
             LinAz = 0f;
@@ -92,12 +127,45 @@ namespace WatchControlServer
         }
 
         /// <summary>
-        /// Zeroes current horizontal yaw heading so forward direction becomes 0 degrees.
+        /// Zeroes current horizontal yaw heading AND captures the current watch orientation as
+        /// the Arm-Pivot forward reference pose (world +Y = straight ahead, delta pos = 0,0,0).
         /// </summary>
         public void ResetYaw()
         {
             double rawYaw = ComputeYawRad(_q0, _q1, _q2, _q3);
             _yawOffsetRad = rawYaw;
+
+            QuaternionF qNow = GetOrientation(false);
+            QuaternionF qInv = QuaternionF.Conjugate(qNow);
+            QuaternionF.RotateVector(qInv, 0.0, 1.0, 0.0, out _armLocalX, out _armLocalY, out _armLocalZ);
+            _hasArmReference = true;
+        }
+
+        /// <summary>
+        /// Computes 3D hand tip position in centimeters relative to the shoulder/elbow pivot (0,0,0)
+        /// and relative displacement (deltaX=Right, deltaY=Forward, deltaZ=Up) from reference pose.
+        /// </summary>
+        public void GetArmPivotPositionCm(double armLengthCm, out double tipX, out double tipY, out double tipZ, out double deltaX, out double deltaY, out double deltaZ)
+        {
+            if (!_hasArmReference)
+            {
+                QuaternionF qInit = GetOrientation(false);
+                QuaternionF qInv = QuaternionF.Conjugate(qInit);
+                QuaternionF.RotateVector(qInv, 0.0, 1.0, 0.0, out _armLocalX, out _armLocalY, out _armLocalZ);
+                _hasArmReference = true;
+            }
+
+            QuaternionF q = GetOrientation(false);
+            double dx, dy, dz;
+            QuaternionF.RotateVector(q, _armLocalX, _armLocalY, _armLocalZ, out dx, out dy, out dz);
+
+            tipX = dx * armLengthCm;
+            tipY = dy * armLengthCm;
+            tipZ = dz * armLengthCm;
+
+            deltaX = tipX;
+            deltaY = tipY - armLengthCm;
+            deltaZ = tipZ;
         }
 
         /// <summary>
@@ -210,6 +278,109 @@ namespace WatchControlServer
             LinAx = (float)(axMs2 - gxPred * GravityMs2);
             LinAy = (float)(ayMs2 - gyPred * GravityMs2);
             LinAz = (float)(azMs2 - gzPred * GravityMs2);
+        }
+
+        /// <summary>
+        /// Applies gentle complementary yaw fusion using calibrated watch compass heading (0..360 deg clockwise from North).
+        /// Skips correction during rapid yaw spin (|gzDps| >= 18 DPS) so lagged firmware compass never causes rubber-band delay.
+        /// </summary>
+        public void ApplyCompassHeading(double headingDegClockwise, double dtSeconds, bool enabled, double yawSpinDps)
+        {
+            if (headingDegClockwise < 0.0 || headingDegClockwise > 360.0)
+            {
+                CompassLocked = false;
+                return;
+            }
+
+            LastCompassHeadingDeg = headingDegClockwise;
+            if (!enabled)
+            {
+                CompassLocked = false;
+                return;
+            }
+
+            if (dtSeconds < 0.002) dtSeconds = 0.002;
+            if (dtSeconds > 0.5) dtSeconds = 0.5;
+
+            // Only trust 2D watch compass heading when tilt is away from vertical gimbal lock (< 55 deg)
+            double rawYaw, rawPitch, rawRoll;
+            GetRawEulerDeg(out rawYaw, out rawPitch, out rawRoll);
+            if (Math.Abs(rawPitch) > 55.0 || Math.Abs(rawRoll) > 55.0)
+            {
+                CompassLocked = false;
+                return;
+            }
+
+            // Clockwise heading from North maps to negative right-handed Z yaw
+            double targetYawRad = -headingDegClockwise * DegToRad;
+            double currentYawRad = ComputeYawRad(_q0, _q1, _q2, _q3);
+
+            if (!CompassLocked)
+            {
+                // On first lock, shift raw quaternion yaw & yawOffset together so user's ResetYaw forward pose never jumps
+                double delta = WrapPi(targetYawRad - currentYawRad);
+                RotateRawYaw(delta);
+                _yawOffsetRad = WrapPi(_yawOffsetRad + delta);
+                CompassLocked = true;
+                return;
+            }
+
+            // During fast wrist movement, let pure Gyroscope drive Yaw with zero compass lag
+            if (Math.Abs(yawSpinDps) >= 18.0)
+            {
+                return;
+            }
+
+            double err = WrapPi(targetYawRad - currentYawRad);
+            // Smooth drift pull capped at 14 deg/sec so sudden magnetic interference cannot jerk the tracker
+            double maxStep = 14.0 * DegToRad * dtSeconds;
+            double step = err * Math.Min(1.0, CompassGain * dtSeconds);
+            if (step > maxStep) step = maxStep;
+            if (step < -maxStep) step = -maxStep;
+
+            RotateRawYaw(step);
+        }
+
+        private void RotateRawYaw(double deltaRad)
+        {
+            double half = 0.5 * deltaRad;
+            double cw = Math.Cos(half);
+            double cz = Math.Sin(half);
+            // Left-multiply by world-Z rotation (cw, 0, 0, cz)
+            double nq0 = cw * _q0 - cz * _q3;
+            double nq1 = cw * _q1 - cz * _q2;
+            double nq2 = cw * _q2 + cz * _q1;
+            double nq3 = cw * _q3 + cz * _q0;
+            double norm = Math.Sqrt(nq0 * nq0 + nq1 * nq1 + nq2 * nq2 + nq3 * nq3);
+            if (norm > 1e-12)
+            {
+                double inv = 1.0 / norm;
+                _q0 = nq0 * inv;
+                _q1 = nq1 * inv;
+                _q2 = nq2 * inv;
+                _q3 = nq3 * inv;
+            }
+        }
+
+        private void GetRawEulerDeg(out double yawDeg, out double pitchDeg, out double rollDeg)
+        {
+            double sinr = 2.0 * (_q0 * _q1 + _q2 * _q3);
+            double cosr = 1.0 - 2.0 * (_q1 * _q1 + _q2 * _q2);
+            rollDeg = Math.Atan2(sinr, cosr) * RadToDeg;
+
+            double sinp = 2.0 * (_q0 * _q2 - _q3 * _q1);
+            if (sinp >= 1.0) pitchDeg = 90.0;
+            else if (sinp <= -1.0) pitchDeg = -90.0;
+            else pitchDeg = Math.Asin(sinp) * RadToDeg;
+
+            yawDeg = ComputeYawRad(_q0, _q1, _q2, _q3) * RadToDeg;
+        }
+
+        private static double WrapPi(double angleRad)
+        {
+            while (angleRad > Math.PI) angleRad -= 2.0 * Math.PI;
+            while (angleRad < -Math.PI) angleRad += 2.0 * Math.PI;
+            return angleRad;
         }
 
         public QuaternionF GetOrientation(bool verticalMount)

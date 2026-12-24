@@ -7,7 +7,7 @@ Aplikasi custom untuk mengendalikan komputer **Windows** secara langsung dari sm
 1. **Touchpad** — Geser jari untuk menggerakkan kursor, tap untuk klik kiri, double-tap untuk double-click, tombol klik kanan, mode **Scroll**, dan **Drag Lock**.
 2. **Gyro Air Mouse** — Naik/turun lengan untuk vertikal dan geser lengan kiri/kanan untuk horizontal, auto-kalibrasi drift (0.5 detik), tombol **Pause/Resume (Clutch)**, **Reset/Recenter**, klik kiri/kanan dengan **goyang pergelangan ke kiri/kanan** (*anti-rebound* + *cursor freeze*), pengatur sensitivitas (`1.0× / 1.5× / 2.2×`), dan dukungan tangan kiri/kanan (`Left / Right`).
 3. **VR 6-DoF Motion Tracker** — Streaming `Accelerometer` + `Gyroscope` (16 byte/paket via Direct BLE) → **Madgwick 6-DoF AHRS** di PC → **Live 3D VR Motion Monitor** (60 FPS) + jembatan UDP **SlimeVR (`127.0.0.1:6969`)** untuk SteamVR/VRChat & **OpenTrack (`127.0.0.1:4242`)** untuk simulasi PC.
-4. **Mode Presentasi (Slides)** — Clicker asimetris dengan tombol **Next** dominan, `F5`, `ESC`, `Blank (B)`, serta toggle **Laser** (Gyro Pointer).
+4. **Mode Presentasi (Slides)** — Clicker asimetris dengan tombol **Next** dominan, **goyang pergelangan kanan/kiri untuk Next/Previous Slide**, `F5`, `ESC`, `Blank (B)`, serta toggle **Laser** (Gyro Pointer).
 5. **Kontrol Media** — `Play / Pause`, `Prev / Next Track`, `Vol +`, `Vol -`, dan `Mute`.
 
 ---

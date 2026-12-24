@@ -16,7 +16,7 @@ import {
 } from './protocol'
 
 const STREAM_INTERVAL_MS = 28
-const IMU_INTERVAL_MS = 24
+const IMU_INTERVAL_MS = 32
 
 export class BlePcManager {
   constructor() {
@@ -351,9 +351,9 @@ export class BlePcManager {
     )
   }
 
-  sendImu6Dof(ax, ay, az, gxDps, gyDps, gzDps, dtMs, recenter = false) {
+  sendImu6Dof(ax, ay, az, gxDps, gyDps, gzDps, dtMs, recenter = false, compassHeadingDeg = null) {
     return this._write(
-      encodeImu6Dof(this._nextSeq(), ax, ay, az, gxDps, gyDps, gzDps, dtMs, recenter),
+      encodeImu6Dof(this._nextSeq(), ax, ay, az, gxDps, gyDps, gzDps, dtMs, recenter, compassHeadingDeg),
       !recenter
     )
   }

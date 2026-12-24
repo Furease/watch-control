@@ -58,7 +58,9 @@ namespace WatchControlServer
             RunTest("PacketDispatcher deduplication for discrete clicks", TestDispatcherDedup);
             RunTest("AppSettings save & load round-trip", TestSettingsRoundTrip);
             RunTest("Parse IMU_6DOF 16-byte packet", TestParseImu6Dof);
+            RunTest("Parse IMU_6DOF 18-byte packet with Compass & verify anti-drift Yaw Lock", TestCompassYawFusion);
             RunTest("MadgwickAhrs 6-DoF convergence, yaw integration & ResetYaw", TestMadgwickAhrs);
+            RunTest("Arm-Pivot 3D Position kinematics & twist invariance", TestArmPivotKinematics);
             RunTest("SlimeVR Big-Endian & OpenTrack 48-byte UDP packet encoders", TestVrUdpEncoders);
 
             Console.WriteLine(string.Format("=== Results: {0} passed, {1} failed ===", _passed, _failed));
@@ -253,6 +255,44 @@ namespace WatchControlServer
             Assert(!Protocol.TryParse(shortBuf, out pkt), "Truncated IMU packet must fail");
         }
 
+        private static void TestCompassYawFusion()
+        {
+            // 18-byte packet with COMPASS_VALID flag (0x02) and heading 142.5 deg (1425 = 0x0591 -> 91 05)
+            byte[] buf = new byte[]
+            {
+                15, 0x07,
+                0x00, 0x00, 0x00, 0x00, 0xD5, 0x03,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                25, 0x02,
+                0x91, 0x05
+            };
+            WatchPacket pkt;
+            Assert(Protocol.TryParse(buf, out pkt), "18-byte IMU+Compass packet should parse");
+            Assert(pkt.HasCompass && pkt.Heading10 == 1425, "Compass heading mismatch");
+
+            var ahrs = new MadgwickAhrs(0.08);
+            // Establish initial flat pose and lock compass at 90.0 deg East (raw yaw = -90), then zero user forward yaw
+            ahrs.Update(0, 0, 981, 0, 0, 0, 0.025);
+            ahrs.ApplyCompassHeading(90.0, 0.30, true, 0.0);
+            ahrs.ResetYaw();
+
+            // Simulate artificial gyro yaw drift (+15 deg/s) while real compass stays fixed at 90.0 deg
+            // After drift stops, 3Hz compass fusion pulls yaw smoothly back near 0
+            for (int i = 0; i < 40; i++)
+            {
+                ahrs.Update(0, 0, 981, 0, 0, 15.0, 0.025);
+            }
+            for (int i = 0; i < 40; i++)
+            {
+                ahrs.Update(0, 0, 981, 0, 0, 0.0, 0.025);
+                if (i % 4 == 0) ahrs.ApplyCompassHeading(90.0, 0.30, true, 0.0);
+            }
+            double yaw, pitch, roll;
+            ahrs.GetEulerDegrees(false, out yaw, out pitch, out roll);
+            Assert(ahrs.CompassLocked, "Compass should stay locked when level");
+            Assert(Math.Abs(yaw) < 4.5, string.Format("Compass yaw lock should pull drift back near 0 deg, got {0:F2}", yaw));
+        }
+
         private static void TestMadgwickAhrs()
         {
             var ahrs = new MadgwickAhrs(0.08);
@@ -282,6 +322,32 @@ namespace WatchControlServer
             ahrs.ResetYaw();
             ahrs.GetEulerDegrees(false, out yaw, out pitch, out roll);
             Assert(Math.Abs(yaw) < 1.0, string.Format("ResetYaw should zero yaw, got {0:F2}", yaw));
+        }
+
+        private static void TestArmPivotKinematics()
+        {
+            var ahrs = new MadgwickAhrs(0.08);
+            for (int i = 0; i < 20; i++) ahrs.Update(0, 0, 981, 0, 0, 0, 0.025);
+            ahrs.ResetYaw();
+
+            double tipX, tipY, tipZ, dx, dy, dz;
+            ahrs.GetArmPivotPositionCm(40.0, out tipX, out tipY, out tipZ, out dx, out dy, out dz);
+            Assert(Math.Abs(dx) < 0.5 && Math.Abs(dy) < 0.5 && Math.Abs(dz) < 0.5, "At reference pose delta must be (0,0,0)");
+            Assert(Math.Abs(tipY - 40.0) < 0.5, "At reference pose tipY must equal arm length 40cm");
+
+            // Swing arm right (-30 deg around +Z over 0.5s at -60 DPS) -> tipX > 0 (~+20cm)
+            for (int i = 0; i < 20; i++) ahrs.Update(0, 0, 981, 0, 0, -60.0, 0.025);
+            ahrs.GetArmPivotPositionCm(40.0, out tipX, out tipY, out tipZ, out dx, out dy, out dz);
+            Assert(dx > 16.0 && dx < 24.0, string.Format("Expected right swing dx ~+20cm, got {0:F2}", dx));
+
+            // Reset reference, then twist wrist around forearm axis (+Y) -> hand tip position must stay ~0!
+            ahrs.ResetYaw();
+            for (int i = 0; i < 20; i++) ahrs.Update(0, 0, 981, 0, 60.0, 0, 0.025);
+            ahrs.GetArmPivotPositionCm(40.0, out tipX, out tipY, out tipZ, out dx, out dy, out dz);
+            Assert(Math.Abs(dx) < 2.0 && Math.Abs(dz) < 2.0, string.Format("Forearm twist should not displace hand tip significantly, got dx={0:F2}, dz={1:F2}", dx, dz));
+
+            string posText = VrMonitorForm.FormatPositionText(12.3, -4.5, 0.0);
+            Assert(posText.Contains("+12.3") && posText.Contains("-4.5"), "Position text formatting failed: " + posText);
         }
 
         private static void TestVrUdpEncoders()

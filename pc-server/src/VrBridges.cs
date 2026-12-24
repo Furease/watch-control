@@ -12,6 +12,17 @@ namespace WatchControlServer
         public double YawDeg;
         public double PitchDeg;
         public double RollDeg;
+        public double PosXCm;
+        public double PosYCm;
+        public double PosZCm;
+        public double TipXCm;
+        public double TipYCm;
+        public double TipZCm;
+        public double ArmLengthCm;
+        public bool ArmPivotEnabled;
+        public bool CompassFusionEnabled;
+        public bool CompassLocked;
+        public double CompassHeadingDeg;
         public float LinAx;
         public float LinAy;
         public float LinAz;
@@ -378,12 +389,12 @@ namespace WatchControlServer
             }
         }
 
-        public void SendEuler(double yawDeg, double pitchDeg, double rollDeg)
+        public void SendPose(double xCm, double yCm, double zCm, double yawDeg, double pitchDeg, double rollDeg)
         {
             if (!_enabled || _udp == null) return;
             try
             {
-                byte[] pkt = VrPacketEncoder.BuildOpenTrackPacket(0.0, 0.0, 0.0, yawDeg, pitchDeg, rollDeg);
+                byte[] pkt = VrPacketEncoder.BuildOpenTrackPacket(xCm, yCm, zCm, yawDeg, pitchDeg, rollDeg);
                 _udp.Send(pkt, pkt.Length, _target);
             }
             catch
@@ -410,10 +421,16 @@ namespace WatchControlServer
         private DateTime _lastImuUtc = DateTime.MinValue;
         private double _rateHz;
         private bool _verticalMount;
+        private bool _armPivotEnabled;
+        private double _armLengthCm;
+        private bool _compassFusionEnabled;
 
-        public VrMotionHub(bool enableSlimeVr, bool enableOpenTrack, bool verticalMount)
+        public VrMotionHub(bool enableSlimeVr, bool enableOpenTrack, bool verticalMount, bool armPivotEnabled, double armLengthCm, bool compassFusionEnabled)
         {
             _verticalMount = verticalMount;
+            _armPivotEnabled = armPivotEnabled;
+            _armLengthCm = (armLengthCm >= 15.0 && armLengthCm <= 90.0) ? armLengthCm : 40.0;
+            _compassFusionEnabled = compassFusionEnabled;
             // Deterministic virtual tracker MAC so SlimeVR keeps the slot assignment across restarts
             byte[] mac = new byte[] { 0x57, 0x43, 0x41, 0x32, 0x56, 0x52 };
             _slime = new SlimeVrUdpClient("127.0.0.1", 6969, mac);
@@ -429,6 +446,27 @@ namespace WatchControlServer
         {
             get { lock (_lock) { return _verticalMount; } }
             set { lock (_lock) { _verticalMount = value; } }
+        }
+        public bool ArmPivotEnabled
+        {
+            get { lock (_lock) { return _armPivotEnabled; } }
+            set { lock (_lock) { _armPivotEnabled = value; } }
+        }
+        public double ArmLengthCm
+        {
+            get { lock (_lock) { return _armLengthCm; } }
+            set
+            {
+                if (value >= 15.0 && value <= 90.0)
+                {
+                    lock (_lock) { _armLengthCm = value; }
+                }
+            }
+        }
+        public bool CompassFusionEnabled
+        {
+            get { lock (_lock) { return _compassFusionEnabled; } }
+            set { lock (_lock) { _compassFusionEnabled = value; } }
         }
 
         public void SetSlimeVrEnabled(bool enable)
@@ -455,24 +493,35 @@ namespace WatchControlServer
             _slime.MaintainConnection();
         }
 
-        public void OnImuSample(short ax, short ay, short az, short gx10, short gy10, short gz10, byte dtMs, byte flags)
+        public void OnImuSample(short ax, short ay, short az, short gx10, short gy10, short gz10, byte dtMs, byte flags, bool hasCompass, ushort heading10)
         {
             QuaternionF q;
             double yaw, pitch, roll;
+            double posX, posY, posZ;
+            bool sendPos;
             float lax, lay, laz;
 
             lock (_lock)
             {
+                double dt = dtMs > 0 ? (dtMs / 1000.0) : 0.025;
+                _ahrs.Update(ax, ay, az, gx10 / 10.0, gy10 / 10.0, gz10 / 10.0, dt);
+
+                if (hasCompass && heading10 <= 3600)
+                {
+                    // Compass samples arrive ~3 Hz (300ms window); pass effective 0.3s fusion window & current yaw spin
+                    _ahrs.ApplyCompassHeading(heading10 / 10.0, 0.30, _compassFusionEnabled, gz10 / 10.0);
+                }
+
                 if ((flags & 0x01) != 0)
                 {
                     _ahrs.ResetYaw();
                 }
 
-                double dt = dtMs > 0 ? (dtMs / 1000.0) : 0.025;
-                _ahrs.Update(ax, ay, az, gx10 / 10.0, gy10 / 10.0, gz10 / 10.0, dt);
-
                 q = _ahrs.GetOrientation(_verticalMount);
                 _ahrs.GetEulerDegrees(_verticalMount, out yaw, out pitch, out roll);
+                double tipX, tipY, tipZ;
+                _ahrs.GetArmPivotPositionCm(_armLengthCm, out tipX, out tipY, out tipZ, out posX, out posY, out posZ);
+                sendPos = _armPivotEnabled;
                 lax = _ahrs.LinAx;
                 lay = _ahrs.LinAy;
                 laz = _ahrs.LinAz;
@@ -492,7 +541,15 @@ namespace WatchControlServer
             }
 
             _slime.SendImuState(q, lax, lay, laz);
-            _openTrack.SendEuler(yaw, pitch, roll);
+            // OpenTrack convention: X=Right, Y=Up (our Z), Z=Forward/Back (our Y)
+            if (sendPos)
+            {
+                _openTrack.SendPose(posX, posZ, posY, yaw, pitch, roll);
+            }
+            else
+            {
+                _openTrack.SendPose(0.0, 0.0, 0.0, yaw, pitch, roll);
+            }
         }
 
         public VrTelemetrySnapshot GetSnapshot()
@@ -503,6 +560,8 @@ namespace WatchControlServer
                 bool active = _lastImuUtc != DateTime.MinValue && (now - _lastImuUtc).TotalSeconds < 2.0;
                 double yaw, pitch, roll;
                 _ahrs.GetEulerDegrees(_verticalMount, out yaw, out pitch, out roll);
+                double tipX, tipY, tipZ, posX, posY, posZ;
+                _ahrs.GetArmPivotPositionCm(_armLengthCm, out tipX, out tipY, out tipZ, out posX, out posY, out posZ);
 
                 return new VrTelemetrySnapshot
                 {
@@ -510,6 +569,17 @@ namespace WatchControlServer
                     YawDeg = yaw,
                     PitchDeg = pitch,
                     RollDeg = roll,
+                    PosXCm = posX,
+                    PosYCm = posY,
+                    PosZCm = posZ,
+                    TipXCm = tipX,
+                    TipYCm = tipY,
+                    TipZCm = tipZ,
+                    ArmLengthCm = _armLengthCm,
+                    ArmPivotEnabled = _armPivotEnabled,
+                    CompassFusionEnabled = _compassFusionEnabled,
+                    CompassLocked = _ahrs.CompassLocked,
+                    CompassHeadingDeg = _ahrs.LastCompassHeadingDeg,
                     LinAx = _ahrs.LinAx,
                     LinAy = _ahrs.LinAy,
                     LinAz = _ahrs.LinAz,

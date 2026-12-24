@@ -64,11 +64,12 @@ Semua paket ditulis ke `Command Characteristic` (`...0002`):
 - `pitchDps10`: Kecepatan sudut vertikal (derajat/detik × 10) setelah dikurangi bias kalibrasi di jam.
 - `flags`: Bit `0` (`0x01`) = `RECENTER` (mereset filter EMA dan akumulator sub-piksel di PC).
 
-#### `IMU_6DOF` (`0x07`) — VR Motion Tracker
+#### `IMU_6DOF` (`0x07`) — VR Motion Tracker (6-DoF / 9-DoF + Compass)
 - `ax, ay, az` (`int16 LE`): Pembacaan `Accelerometer` mentah dalam $\text{cm/s}^2$ ($1g \approx 981$).
 - `gx10, gy10, gz10` (`int16 LE`): Pembacaan `Gyroscope` terkalibrasi bias dalam $\text{DPS} \times 10$.
-- `dtMs` (`uint8`): Selang waktu sejak paket sebelumnya (`1..255` ms) untuk integrasi filter **Madgwick AHRS 6-DoF** di PC.
-- `flags`: Bit `0` (`0x01`) = `RESET YAW / RECENTER` (meluruskan *yaw* ke `0°`).
+- `dtMs` (`uint8`): Selang waktu sejak paket sebelumnya (`1..255` ms) untuk integrasi filter **Madgwick AHRS** di PC.
+- `flags` (`uint8`): Bit `0` (`0x01`) = `RESET YAW / RECENTER`; Bit `1` (`0x02`) = `COMPASS_VALID` (2 byte tambahan menyusul).
+- `heading10` (`uint16 LE`, opsional byte 16–17): Arah kompas terkalibrasi searah jarum jam dari Utara (`0..3600` = `0.0°–360.0°`) untuk **Compass Yaw Lock** anti-drift.
 
 ---
 

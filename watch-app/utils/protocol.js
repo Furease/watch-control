@@ -72,11 +72,29 @@ export function encodeGyroDelta(seq, yawDps, pitchDps, recenter = false) {
 }
 
 /**
- * Encodes a 16-byte 6-DoF IMU packet (Accel cm/s^2 + Gyro DPS*10 + dtMs + flags)
+ * Encodes a 16-byte (6-DoF) or 18-byte (9-DoF with Compass heading) IMU packet
  * matching pc-server/src/Protocol.cs WatchOpcode.Imu6Dof (0x07).
+ * Pass compassHeadingDeg in [0..360] when calibrated, or null/negative when unavailable.
  */
-export function encodeImu6Dof(seq, ax, ay, az, gxDps, gyDps, gzDps, dtMs, recenter = false) {
-  const buf = new Uint8Array(16)
+export function encodeImu6Dof(
+  seq,
+  ax,
+  ay,
+  az,
+  gxDps,
+  gyDps,
+  gzDps,
+  dtMs,
+  recenter = false,
+  compassHeadingDeg = null
+) {
+  const hasCompass =
+    typeof compassHeadingDeg === 'number' &&
+    !isNaN(compassHeadingDeg) &&
+    compassHeadingDeg >= 0 &&
+    compassHeadingDeg <= 360
+
+  const buf = new Uint8Array(hasCompass ? 18 : 16)
   buf[0] = seq & 0xff
   buf[1] = OPCODE.IMU_6DOF
   writeInt16LE(buf, 2, ax)
@@ -87,7 +105,13 @@ export function encodeImu6Dof(seq, ax, ay, az, gxDps, gyDps, gzDps, dtMs, recent
   writeInt16LE(buf, 12, gzDps * 10)
   const clampedDt = Math.max(1, Math.min(255, Math.round(dtMs || 25)))
   buf[14] = clampedDt & 0xff
-  buf[15] = recenter ? 0x01 : 0x00
+  buf[15] = (recenter ? 0x01 : 0x00) | (hasCompass ? 0x02 : 0x00)
+
+  if (hasCompass) {
+    const h10 = Math.max(0, Math.min(3600, Math.round(compassHeadingDeg * 10)))
+    buf[16] = h10 & 0xff
+    buf[17] = (h10 >> 8) & 0xff
+  }
   return buf
 }
 

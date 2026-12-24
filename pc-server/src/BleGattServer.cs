@@ -107,11 +107,13 @@ namespace WatchControlServer
                     case WatchOpcode.Imu6Dof:
                         if (_vrHub != null)
                         {
-                            _vrHub.OnImuSample(pkt.Ax, pkt.Ay, pkt.Az, pkt.Gx10, pkt.Gy10, pkt.Gz10, pkt.DtMs, pkt.Byte1);
+                            _vrHub.OnImuSample(pkt.Ax, pkt.Ay, pkt.Az, pkt.Gx10, pkt.Gy10, pkt.Gz10, pkt.DtMs, pkt.Byte1, pkt.HasCompass, pkt.Heading10);
                         }
                         LastEventSummary = (pkt.Byte1 & 0x01) != 0
                             ? "VR YAW RESET"
-                            : string.Format("VR IMU a=({0},{1},{2}) g=({3:F0},{4:F0},{5:F0})", pkt.Ax, pkt.Ay, pkt.Az, pkt.Gx10 / 10.0, pkt.Gy10 / 10.0, pkt.Gz10 / 10.0);
+                            : (pkt.HasCompass
+                                ? string.Format("VR 9-DoF mag={0:F1} deg", pkt.Heading10 / 10.0)
+                                : string.Format("VR IMU a=({0},{1},{2})", pkt.Ax, pkt.Ay, pkt.Az));
                         break;
 
                     case WatchOpcode.Ping:

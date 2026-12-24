@@ -65,6 +65,8 @@ namespace WatchControlServer
         public short Gy10;
         public short Gz10;
         public byte DtMs;
+        public bool HasCompass;
+        public ushort Heading10;
     }
 
     public static class Protocol
@@ -135,7 +137,12 @@ namespace WatchControlServer
                     packet.Gy10 = ReadInt16LE(data, 10);// DPS * 10
                     packet.Gz10 = ReadInt16LE(data, 12);// DPS * 10
                     packet.DtMs = data[14];             // 1..255 ms
-                    packet.Byte1 = data[15];            // flags (bit 0 = reset yaw)
+                    packet.Byte1 = data[15];            // flags (bit 0 = reset yaw, bit 1 = compass valid)
+                    if (data.Length >= 18 && (packet.Byte1 & 0x02) != 0)
+                    {
+                        packet.HasCompass = true;
+                        packet.Heading10 = (ushort)(data[16] | (data[17] << 8));
+                    }
                     return true;
 
                 case WatchOpcode.Ping:

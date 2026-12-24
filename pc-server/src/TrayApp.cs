@@ -60,7 +60,14 @@ namespace WatchControlServer
                 InvertX = settings.InvertX,
                 InvertY = settings.InvertY
             };
-            _vrHub = new VrMotionHub(settings.EnableSlimeVr, settings.EnableOpenTrack, settings.VrVerticalMount);
+            _vrHub = new VrMotionHub(
+                settings.EnableSlimeVr,
+                settings.EnableOpenTrack,
+                settings.VrVerticalMount,
+                settings.ArmPivotEnabled,
+                settings.ArmLengthCm,
+                settings.CompassFusionEnabled
+            );
             _dispatcher = new PacketDispatcher(injector, _gyro, _vrHub);
             _lastErrorMessage = "";
 
@@ -457,11 +464,14 @@ namespace WatchControlServer
         {
             if (_vrForm == null || _vrForm.IsDisposed)
             {
-                _vrForm = new VrMonitorForm(_vrHub, delegate(bool slimeOn, bool otOn, bool vertMount)
+                _vrForm = new VrMonitorForm(_vrHub, delegate(bool slimeOn, bool otOn, bool vertMount, bool armPivot, double armLen, bool compassOn)
                 {
                     _settings.EnableSlimeVr = slimeOn;
                     _settings.EnableOpenTrack = otOn;
                     _settings.VrVerticalMount = vertMount;
+                    _settings.ArmPivotEnabled = armPivot;
+                    _settings.ArmLengthCm = armLen;
+                    _settings.CompassFusionEnabled = compassOn;
                     _settings.Save(_settingsPath);
                 });
             }

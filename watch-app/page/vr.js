@@ -5,7 +5,7 @@ import {
   align,
   setStatusBarVisible,
 } from '@zos/ui'
-import { Accelerometer, Gyroscope, FREQ_MODE_HIGH } from '@zos/sensor'
+import { Accelerometer, Gyroscope, Compass, FREQ_MODE_LOW, FREQ_MODE_NORMAL, FREQ_MODE_HIGH } from '@zos/sensor'
 import { back } from '@zos/router'
 import {
   onKey,
@@ -40,6 +40,8 @@ Page({
     calSumZ: 0,
     bias: { x: 0, y: 0, z: 0 },
     lastAccel: { x: 0, y: 0, z: 981 },
+    lastHeadingDeg: null,
+    lastCompassPollMs: 0,
     lastSendTimeMs: 0,
     pendingYawReset: false,
     sentInWindow: 0,
@@ -51,8 +53,8 @@ Page({
     this.ble = this.app.globalData.ble
     this.gyro = null
     this.accel = null
+    this.compass = null
     this._onGyroChange = null
-    this._onAccelChange = null
     keepScreenAwake(300)
 
     onGesture({
@@ -121,7 +123,7 @@ Page({
       y: 34,
       w: 156,
       h: 40,
-      text: 'VR 6-DOF IMU',
+      text: 'VR 9-DOF IMU',
       text_size: 16,
       color: COLORS.INK_SOFT,
       align_h: align.LEFT,
@@ -205,24 +207,27 @@ Page({
   },
 
   initSensors() {
+    // No onChange callbacks on Accel or Compass — polled lazily on BLE transmit ticks to prevent QuickJS queue lag!
     try {
       this.accel = new Accelerometer()
-      this.accel.setFreqMode(FREQ_MODE_HIGH)
-      this._onAccelChange = () => {
-        if (!this.accel) return
-        const a = this.accel.getCurrent()
-        if (a) {
-          this.state.lastAccel = {
-            x: a.x || 0,
-            y: a.y || 0,
-            z: a.z || 0,
-          }
-        }
-      }
-      this.accel.onChange(this._onAccelChange)
+      this.accel.setFreqMode(FREQ_MODE_NORMAL)
       this.accel.start()
     } catch (e) {
       console.log('Accelerometer init error:', e)
+      this.accel = null
+    }
+
+    try {
+      this.compass = new Compass()
+      try {
+        if (typeof this.compass.setFreqMode === 'function') {
+          this.compass.setFreqMode(FREQ_MODE_LOW)
+        }
+      } catch (e) {}
+      this.compass.start()
+    } catch (e) {
+      console.log('Compass init error:', e)
+      this.compass = null
     }
 
     try {
@@ -258,11 +263,26 @@ Page({
     } catch (e) {}
   },
 
+  pollCompass() {
+    if (!this.compass) return
+    try {
+      const calibrated = Boolean(this.compass.getStatus())
+      const ang = this.compass.getDirectionAngle()
+      if (calibrated && typeof ang === 'number' && !isNaN(ang) && ang >= 0 && ang <= 360) {
+        this.state.lastHeadingDeg = ang
+      } else {
+        this.state.lastHeadingDeg = null
+      }
+    } catch (e) {
+      this.state.lastHeadingDeg = null
+    }
+  },
+
   triggerYawReset() {
     tapTick()
     this.state.pendingYawReset = true
     const a = this.state.lastAccel
-    this.ble.sendImu6Dof(a.x, a.y, a.z, 0, 0, 0, 25, true)
+    this.ble.sendImu6Dof(a.x, a.y, a.z, 0, 0, 0, 25, true, this.state.lastHeadingDeg)
     try {
       this.stateLabel.setProperty(prop.MORE, { text: 'CENTERED', color: COLORS.ACCENT })
     } catch (e) {}
@@ -308,27 +328,13 @@ Page({
 
   handleGyroTick() {
     if (!this.gyro) return
-    const g = this.gyro.getCurrent()
-    if (!g) return
-
-    // Also poll latest accelerometer directly if available for tightest sync
-    if (this.accel) {
-      try {
-        const aNow = this.accel.getCurrent()
-        if (aNow) {
-          this.state.lastAccel = {
-            x: aNow.x || 0,
-            y: aNow.y || 0,
-            z: aNow.z || 0,
-          }
-        }
-      } catch (e) {}
-    }
 
     if (this.state.calibrating) {
-      this.state.calSumX += g.x || 0
-      this.state.calSumY += g.y || 0
-      this.state.calSumZ += g.z || 0
+      const gCal = this.gyro.getCurrent()
+      if (!gCal) return
+      this.state.calSumX += gCal.x || 0
+      this.state.calSumY += gCal.y || 0
+      this.state.calSumZ += gCal.z || 0
       this.state.calCount += 1
 
       const sweep = Math.round((this.state.calCount / CALIBRATION_SAMPLES) * 360)
@@ -349,6 +355,7 @@ Page({
         this.state.active = true
         this.state.lastSendTimeMs = Date.now()
         this.state.lastHudMs = Date.now()
+        this.state.lastCompassPollMs = 0
         this.state.sentInWindow = 0
         confirmTick()
         this.setDialState('TRACKING', true)
@@ -357,10 +364,27 @@ Page({
     }
 
     if (!this.state.active) return
+    // Early-exit BEFORE native sensor IPC calls so QuickJS never falls behind
     if (!this.ble.canSendImuNow()) return
 
+    const g = this.gyro.getCurrent()
+    if (!g) return
+
+    if (this.accel) {
+      try {
+        const aNow = this.accel.getCurrent()
+        if (aNow) {
+          this.state.lastAccel = {
+            x: aNow.x || 0,
+            y: aNow.y || 0,
+            z: aNow.z || 0,
+          }
+        }
+      } catch (e) {}
+    }
+
     const now = Date.now()
-    const dtMs = this.state.lastSendTimeMs > 0 ? Math.max(5, Math.min(250, now - this.state.lastSendTimeMs)) : 25
+    const dtMs = this.state.lastSendTimeMs > 0 ? Math.max(5, Math.min(250, now - this.state.lastSendTimeMs)) : 32
     this.state.lastSendTimeMs = now
 
     const a = this.state.lastAccel
@@ -371,24 +395,41 @@ Page({
     const recenter = this.state.pendingYawReset
     this.state.pendingYawReset = false
 
-    this.ble.sendImu6Dof(a.x, a.y, a.z, gx, gy, gz, dtMs, recenter)
+    // Poll compass only every 300ms (~3 Hz) and send lightweight 16-byte packets in between
+    let headingToSend = null
+    if (now - this.state.lastCompassPollMs >= 300) {
+      this.state.lastCompassPollMs = now
+      this.pollCompass()
+      headingToSend = this.state.lastHeadingDeg
+    }
+
+    this.ble.sendImu6Dof(a.x, a.y, a.z, gx, gy, gz, dtMs, recenter, headingToSend)
     this.state.sentInWindow += 1
 
-    // Refresh watch HUD softly every 600ms so UI updates never stall BLE cadence
-    if (now - this.state.lastHudMs >= 600) {
+    // Refresh watch HUD softly every 700ms so UI updates never stall BLE cadence
+    if (now - this.state.lastHudMs >= 700) {
       const hz = Math.round((this.state.sentInWindow * 1000) / (now - this.state.lastHudMs))
-      const gMag = Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z) / 981.0
       this.state.sentInWindow = 0
       this.state.lastHudMs = now
+      const magStr =
+        this.state.lastHeadingDeg !== null
+          ? 'MAG ' + Math.round(this.state.lastHeadingDeg) + '°'
+          : 'CAL 8'
       try {
         this.metricsLabel.setProperty(prop.MORE, {
-          text: hz + ' Hz · ' + gMag.toFixed(1) + 'G',
+          text: hz + ' Hz · ' + magStr,
         })
       } catch (e) {}
     }
   },
 
   onDestroy() {
+    if (this.compass) {
+      try {
+        this.compass.stop()
+      } catch (e) {}
+      this.compass = null
+    }
     if (this.gyro) {
       try {
         if (this._onGyroChange) this.gyro.offChange(this._onGyroChange)
@@ -398,7 +439,6 @@ Page({
     }
     if (this.accel) {
       try {
-        if (this._onAccelChange) this.accel.offChange(this._onAccelChange)
         this.accel.stop()
       } catch (e) {}
       this.accel = null
